@@ -98,6 +98,10 @@
 | SD-WAN | S2.01 (3-part branch), S2.02 voice, S4.01–S4.02 tickets |
 | HA | H2.01 (3-part cluster + failover test), H4.01–H4.02 tickets |
 
+### What v0.17.2 adds (review focus)
+
+- **Focus on the Review screen.** Pick a kind of item (All, Cards, Questions, Interview, Labs) and a topic (any module with something due, grouped by stage, each with its due count). Only those items are reviewed; when they're done the screen offers the rest ("Review the other N"). The focus is remembered on that device until you change it; All and All topics review everything as before.
+
 ### What v0.17.1 adds (when reviews come back)
 
 - **The rating buttons say when.** Each flashcard button shows when the card comes back with that rating (Again: 10 min; Hard, Good and Easy from the FSRS scheduler at your target retention), the way Anki does. On a phone the keyboard hints give way to the interval.

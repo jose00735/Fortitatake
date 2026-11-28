@@ -283,6 +283,13 @@ label.field { display: grid; gap: 4px; font-weight: 600; font-size: .9rem; }
 .next-chip.out { opacity: 0; }
 .next-chip.r1 { border-left-color: var(--bad); } .next-chip.r2 { border-left-color: var(--warn); } .next-chip.r4 { border-left-color: var(--focus); }
 .next-chip span { color: var(--ink-2); }
+/* Review: focus on a kind of item or a topic */
+.rv-focus { display: grid; gap: 10px; margin-bottom: 14px; }
+.rv-kinds { display: flex; flex-wrap: wrap; gap: 6px; }
+.rv-kinds .chip { min-height: 0; padding: 5px 12px; border-radius: 999px; }
+.rv-kinds .chip.on { background: var(--accent); color: var(--accent-ink, #fff); border-color: var(--accent); }
+.rv-kinds .num { opacity: .75; font-variant-numeric: tabular-nums; margin-left: 2px; }
+.rv-topic { margin: 0; }
 /* Settings: review schedule */
 .sched-days { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 4px; align-items: end; height: 110px; margin: 8px 0 12px; }
 .sched-day { display: grid; grid-template-rows: auto 1fr auto; height: 100%; text-align: center; font-size: .72rem; color: var(--ink-2); }

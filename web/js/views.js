@@ -53,20 +53,50 @@ export function home(main) {
 
 // ---------- Review ----------
 export function review(main) {
-  const items = dueItems().map((x) => x.id);
-  const el = h(`<div class="wrap"><h1>Review</h1><p class="muted">Everything the scheduler says is due now: cards, missed questions and interview answers. Spacing does the work.</p><div data-stage></div></div>`);
+  // focus: review one kind of item and/or one topic first; the rest stays due and is offered after
+  const KINDS = [["all", "All"], ["card", "Cards"], ["quiz", "Questions"], ["interview", "Interview"], ["labpart", "Labs"]];
+  let focus = { kind: "all", mod: "all" };
+  try { focus = { ...focus, ...JSON.parse(localStorage.getItem("ftk-review-focus") || "{}") }; } catch (e) { /* default focus */ }
+  const save = () => { try { localStorage.setItem("ftk-review-focus", JSON.stringify(focus)); } catch (e) { /* not kept */ } };
+  const el = h(`<div class="wrap"><h1>Review</h1><p class="muted">Everything the scheduler says is due now: cards, missed questions, interview answers and lab parts. Spacing does the work.</p>
+    <div class="panel rv-focus" data-focus></div><div data-stage></div></div>`);
   main.replaceChildren(el);
-  const stage = $("[data-stage]", el);
-  let i = 0;
+  const stage = $("[data-stage]", el), fbox = $("[data-focus]", el);
+  const mods = new Map(S.content.modules.map((m) => [m.id, m]));
+  const kindOf = (id) => (S.itemIndex.get(id) || {}).kind || "card";
+  const modOf = (id) => (S.itemIndex.get(id) || {}).module || "";
+  const match = (id) => (focus.kind === "all" || kindOf(id) === focus.kind) && (focus.mod === "all" || modOf(id) === focus.mod);
+  const short = (m) => `${m.id} ${String(m.title || "").split(":")[0]}`;
+  let items = [], i = 0, rest = false, doneCount = 0;
+  const drawFocus = () => {
+    const due = dueItems().map((x) => x.id);
+    const byKind = (k) => due.filter((id) => (k === "all" || kindOf(id) === k) && (focus.mod === "all" || modOf(id) === focus.mod)).length;
+    const modCount = new Map();
+    for (const id of due) if (focus.kind === "all" || kindOf(id) === focus.kind) modCount.set(modOf(id), (modCount.get(modOf(id)) || 0) + 1);
+    const stages = new Map();
+    for (const m of moduleOrder()) { if (!modCount.has(m.id)) continue; const k = m.stage_title || m.stage || "Other"; if (!stages.has(k)) stages.set(k, []); stages.get(k).push(m); }
+    if (focus.mod !== "all" && !modCount.has(focus.mod) && mods.has(focus.mod)) { const m = mods.get(focus.mod); const k = m.stage_title || m.stage || "Other"; if (!stages.has(k)) stages.set(k, []); stages.get(k).push(m); }
+    fbox.innerHTML = `<div class="row spread"><b>Focus</b><span class="small muted">${due.length} due in all</span></div>
+      <div class="rv-kinds" role="radiogroup" aria-label="Kind of item">${KINDS.map(([k, l]) => `<button role="radio" aria-checked="${focus.kind === k}" data-k="${k}" class="chip${focus.kind === k ? " on" : ""}">${l} <span class="num">${byKind(k)}</span></button>`).join("")}</div>
+      <label class="field rv-topic">Topic<select data-m><option value="all">All topics (${[...modCount.values()].reduce((a, b) => a + b, 0)})</option>${[...stages.entries()].map(([st, ms]) => `<optgroup label="${esc(st)}">${ms.map((m) => `<option value="${esc(m.id)}"${focus.mod === m.id ? " selected" : ""}>${esc(short(m))} (${modCount.get(m.id) || 0})</option>`).join("")}</optgroup>`).join("")}</select></label>`;
+    $$("[data-k]", fbox).forEach((b) => (b.onclick = () => { focus.kind = b.dataset.k; save(); start(); }));
+    $("[data-m]", fbox).onchange = (e) => { focus.mod = e.target.value; save(); start(); };
+  };
   const step = () => {
     if (i >= items.length) {
       setKeys(null);
-      stage.replaceChildren(h(`<div class="panel"><p>${items.length ? `Done: ${items.length} reviews.` : "Nothing is due right now."} Come back later or start a sortie.</p><a class="btn primary" href="#/home">Back to command</a></div>`));
+      const left = dueItems().map((x) => x.id).filter((id) => !match(id));
+      const focused = focus.kind !== "all" || focus.mod !== "all";
+      drawFocus();
+      stage.replaceChildren(h(`<div class="panel"><p>${doneCount ? `Done: ${doneCount} review${doneCount === 1 ? "" : "s"}${focused && !rest ? " in your focus" : ""}.` : focused && !rest ? "Nothing in this focus is due right now." : "Nothing is due right now."}${left.length && focused && !rest ? ` ${left.length} more due outside it.` : " Come back later or start a sortie."}</p>
+        <div class="row">${left.length && focused && !rest ? `<button class="primary" data-rest>Review the other ${left.length}</button>` : ""}<a class="btn${left.length && focused && !rest ? "" : " primary"}" href="#/home">Back to command</a></div></div>`));
+      const r = $("[data-rest]", stage); if (r) r.onclick = () => { rest = true; items = left; i = 0; step(); };
       return;
     }
-    anyItem(stage, items[i], () => { i++; step(); }, { label: `${i + 1} of ${items.length}` });
+    anyItem(stage, items[i], () => { i++; doneCount++; if (i % 5 === 0) drawFocus(); step(); }, { label: `${i + 1} of ${items.length}${rest ? " · the rest" : focus.kind !== "all" || focus.mod !== "all" ? " · focus" : ""}` });
   };
-  step();
+  const start = () => { rest = false; items = dueItems().map((x) => x.id).filter(match); i = 0; drawFocus(); step(); };
+  start();
 }
 
 // ---------- Library ----------
