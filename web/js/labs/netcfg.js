@@ -462,10 +462,11 @@ export function hostConfig(lab, h, line) {
 }
 
 // ---------- IOS-style configuration mode on ISP routers ----------
+import { iosConfig, IOS_MODES, IOS_CONFIG_HELP } from "./iosconfig.js";
 export function routerPrompt(r) {
   const n = r.hostname || r.id;
   const m = r.mode || "user";
-  return m === "user" ? `${n}>` : m === "priv" ? `${n}#` : m === "config" ? `${n}(config)#` : `${n}(config-if)#`;
+  return m === "user" ? `${n}>` : m === "priv" ? `${n}#` : m === "config" ? `${n}(config)#` : m === "sub" && r.sub ? `${n}(${IOS_MODES[r.sub.kind] || "config"})#` : `${n}(config-if)#`;
 }
 const findIf = (r, name) => {
   const n = String(name || "").toLowerCase().replace(/\s+/g, "");
@@ -483,19 +484,21 @@ export function routerConfig(lab, r, line) {
   if (m === "user" && ab(t[0], "enable", 2)) { r.mode = "priv"; return ""; }
   if (m !== "user" && ab(t[0], "disable", 4)) { r.mode = "user"; return ""; }
   if (m === "priv" && ab(t[0], "enable", 2)) return "";
-  if ((m === "config" || m === "if") && (t[0] === "end" || raw === "\u001a")) { r.mode = "priv"; r.cfgIf = null; return ""; }
-  if (m === "if" && t[0] === "exit") { r.mode = "config"; r.cfgIf = null; return ""; }
+  if ((m === "config" || m === "if" || m === "sub") && (t[0] === "end" || raw === "\u001a")) { r.mode = "priv"; r.cfgIf = null; r.cfgTun = false; r.sub = null; return ""; }
+  if (m === "if" && t[0] === "exit") { r.mode = "config"; r.cfgIf = null; r.cfgTun = false; return ""; }
   if (m === "config" && t[0] === "exit") { r.mode = "priv"; return ""; }
   if (ab(t[0], "configure", 4) && (!t[1] || ab(t[1], "terminal", 1))) {
     if (m === "user") return "                ^\n% Invalid input detected at '^' marker.\n(Type enable first: configuration needs privileged mode.)";
     if (m === "priv") { r.mode = "config"; return "Enter configuration commands, one per line.  End with CNTL/Z."; }
   }
   if (m === "priv" && (ab(t[0], "write", 2) || (t[0] === "copy" && t[1] && t[1].startsWith("run")))) return "Building configuration...\n[OK]";
-  if (m !== "config" && m !== "if") return null; // exec commands (show, ping, ...) are answered by diag.js
+  if (m !== "config" && m !== "if" && m !== "sub") return null; // exec commands (show, ping, ...) are answered by diag.js
   if (t[0] === "do") return { exec: raw.replace(/^do\s+/i, "") };
   const no = t[0] === "no";
   const w = no ? t.slice(1) : t;
   const rw = no ? raw.split(/\s+/).slice(1) : raw.split(/\s+/);
+  { const x = iosConfig(lab, r, m, no, w, rw, changed); if (x !== null) return x; }
+  if (m === "sub") return "                ^\n% Invalid input detected at '^' marker.";
   // global configuration
   if (ab(w[0], "interface", 3)) {
     const i = findIf(r, rw.slice(1).join(""));
@@ -559,7 +562,7 @@ export function routerConfig(lab, r, line) {
   return "                ^\n% Invalid input detected at '^' marker.";
 }
 
-export const ROUTER_CONFIG_HELP = "Configuration: enable, configure terminal, interface <name>, ip address <ip> <mask>, [no] shutdown, description <text>, ip route <net> <mask> <next-hop|Null0>, no ip route ..., hostname <name>, ip name-server <ip>, do <command>, exit, end, write memory";
+export const ROUTER_CONFIG_HELP = "Configuration: enable, configure terminal, interface <name>, ip address <ip> <mask>, [no] shutdown, description <text>, ip route <net> <mask> <next-hop|Null0|Tunnel<n>>, no ip route ..., hostname <name>, ip name-server <ip>, do <command>, exit, end, write memory\n" + IOS_CONFIG_HELP;
 
 // Lines that change config: the live console sends them to the simulator first, not to the real-network readers.
 export function isConfigLine(d, line) {

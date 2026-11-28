@@ -145,6 +145,7 @@ Lab.prototype.tunnelUp = function (fg, name) {
   const c = this._tun.get(k);
   if (c) return c.up;
   if (this._tunDepth) return false; // underlay probes run with tunnels considered down
+  if (this._forcedDown && this._forcedDown.has(k)) { const r = { up: false, p1up: false, p2: [], reason: "brought down with diagnose vpn tunnel down", log: [], forced: true }; this._tun.set(k, r); return false; }
   // a dial-up phase1 is up while someone is dialled in: its spokes negotiate (and cache) their own tunnels
   if (o(fg, P1, fg.entry(P1, name), "type") === "dynamic") { this._tun.set(k, { up: false, pending: true }); const r = this.negotiate(fg, name); this._tun.set(k, r); return r.up; }
   this._tunDepth = 1;
@@ -185,6 +186,7 @@ Lab.prototype.tunnelForward = function (fg, outI, out, res, tl, done, ev) {
         done();
         ev.tunnel = name;
         this.sniff(fg, o(fg, P1, p1, "interface"), "out", { src: ipToInt(o(fg, P1, p1, "remote-gw") || "0.0.0.0") || sp.info.peer.gw, dst: sp.info.local, proto: 50, sport: 0, dport: 0 });
+        this.tapPath(fg.id, { src: sp.info.peer.gw, dst: sp.info.local, proto: 50, size: (out.size || 84) + 58, note: espSpi(fg.id, name) });
         return { dev: sp.fg, port: sp.p1, pkt: { ...out } };
       }
       tl.push(["ipsec_common_output4", 1000, "no matching IPsec selector, drop"]); done(); res.drop = { dev: fg.id, reason: `no dial-up client with ${intToIp(out.dst)}` }; return null;
@@ -202,6 +204,7 @@ Lab.prototype.tunnelForward = function (fg, outI, out, res, tl, done, ev) {
     done();
     ev.tunnel = sc.name;
     this.sniff(fg, o(fg, P1, p1, "interface"), "out", { src: info.local, dst: sc.to.info.local, proto: 50, sport: 0, dport: 0 });
+    this.tapPath(fg.id, { src: info.local, dst: sc.to.info.local, proto: 50, size: (out.size || 84) + 58, note: espSpi(fg.id, sc.name) });
     return { dev: sc.to.fg, port: sc.to.p1, pkt: { ...out } };
   }
   const sa = info && info.p2 && info.p2.find((x) => x.up && inPrefix(out.src, x.src) && inPrefix(out.dst, x.dst));
@@ -218,6 +221,7 @@ Lab.prototype.tunnelForward = function (fg, outI, out, res, tl, done, ev) {
   done();
   ev.tunnel = name;
   this.sniff(fg, o(fg, P1, p1, "interface"), "out", { src: info.local, dst: info.peer.gw, proto: 50, sport: 0, dport: 0 });
+  this.tapPath(fg.id, { src: info.local, dst: info.peer.gw, proto: 50, size: (out.size || 84) + 58, note: espSpi(fg.id, name) });
   return { dev: info.peer.fg, port: info.peer.p1, pkt: { ...out, ttl: out.ttl } };
 };
 // ----- hub-and-spoke and ADVPN -----
@@ -306,6 +310,7 @@ Lab.prototype.routerTunnelOut = function (r, name, pkt, res) {
   if (!t || !t.info.up) { res.drop = { dev: r.id, reason: `${name} has no IPsec SA (IKE is not up)` }; return null; }
   const sa = t.info.p2.find((x) => x.up && inPrefix(pkt.src, x.dst) && inPrefix(pkt.dst, x.src));
   if (!sa) { res.drop = { dev: r.id, reason: `no IPsec selector on ${name} covers ${intToIp(pkt.src)} → ${intToIp(pkt.dst)}`, selector: true }; return null; }
+  this.tapPath(r.id, { src: t.info.peer.gw, dst: t.info.local, proto: 50, size: (pkt.size || 84) + 58, note: espSpi(r.id, name) });
   return { dev: t.fg, port: t.p1, pkt };
 };
 
@@ -380,11 +385,43 @@ Lab.prototype.vpnDiag = function (fg, words, raw) {
   const d = fg.dbg;
   const w = words.join(" ");
   if (/^debug application ike/.test(w)) { d.ike = Number(raw[3] || -1) !== 0; return ""; }
+  // diagnose vpn ike log filter name|rem-addr4|loc-addr4 <x> | clear | list  (what the IKE debug prints)
+  if (/^vpn ike log[- ]?filter/.test(w)) {
+    const a = raw.slice(w.startsWith("vpn ike log filter") ? 4 : 3);
+    d.ikeFilter = d.ikeFilter || {};
+    const k = (a[0] || "").toLowerCase();
+    if (!k || k === "list") return Object.keys(d.ikeFilter).length ? Object.entries(d.ikeFilter).map(([x, v]) => `${x}: ${v}`).join("\n") : "vd: any\nname: any\ninterface: any\nIPv4 source: any\nIPv4 dest: any\nsource port: any\ndest port: any\nautoconf type: any\nautoconf status: any";
+    if (k === "clear") { d.ikeFilter = {}; return ""; }
+    if (["name", "rem-addr4", "dst-addr4", "loc-addr4", "src-addr4"].includes(k) && a[1]) { d.ikeFilter[k.replace("dst-addr4", "rem-addr4").replace("src-addr4", "loc-addr4")] = a[1]; return ""; }
+    return "Command fail. Use: diagnose vpn ike log filter name <phase1> | rem-addr4 <ip> | loc-addr4 <ip> | clear | list";
+  }
+  if (/^vpn tunnel down/.test(w)) {
+    const which = raw[3];
+    if (!which || !fg.entry(P1, which)) return `Command fail. Usage: diagnose vpn tunnel down <phase1>`;
+    (this._forcedDown = this._forcedDown || new Set()).add(`${fg.id}|${which}`);
+    this.dirty(fg);
+    if (d.ike && d.enabled) fg.async.push(`ike 0:${which}: sending DELETE for IKE SA`, `ike 0:${which}:${which}: IPsec SA deleted, SPIs=6a1b2c3d/9e8f7a6b`);
+    return "";
+  }
+  if (/^vpn tunnel stat/.test(w)) {
+    const all = fg.entries(P1).filter((p) => o(fg, P1, p, "type") !== "dynamic").map((p) => this.tunnelInfo(fg, p.key) || {});
+    return `dev=${fg.entries(P1).length} tunnel=${all.length} proxyid=${all.reduce((a, x) => a + (x.p2 || []).length, 0)} SA=${all.reduce((a, x) => a + (x.p2 || []).filter((y) => y.up).length, 0)} conc=0 up=${all.filter((x) => x.up).length}`;
+  }
+  if (/^vpn ike (stats|counts|status)/.test(w)) {
+    const all = fg.entries(P1).filter((p) => o(fg, P1, p, "type") !== "dynamic").map((p) => this.tunnelInfo(fg, p.key) || {});
+    const up = all.filter((x) => x.p1up).length;
+    return `connection: ${all.length}/${all.length}\nIKE SA: created ${all.length}/${all.length}  established ${up}/${up}  times 0/10/30 ms\nIPsec SA: created ${all.reduce((a, x) => a + (x.p2 || []).length, 0)}/${all.reduce((a, x) => a + (x.p2 || []).length, 0)}  established ${all.reduce((a, x) => a + (x.p2 || []).filter((y) => y.up).length, 0)}/${all.reduce((a, x) => a + (x.p2 || []).filter((y) => y.up).length, 0)}  times 0/0/0 ms\n\nike_sa_negotiation_failures: ${all.filter((x) => !x.p1up).length}`;
+  }
   if (/^vpn ike gateway (clear|flush)|^vpn ike restart|^vpn tunnel (up|flush|reset)/.test(w)) {
     const which = raw.slice(4).find((x) => fg.entry(P1, x)) || raw.slice(3).find((x) => fg.entry(P1, x));
+    if (this._forcedDown) { for (const p of fg.entries(P1)) if (!which || p.key === which) this._forcedDown.delete(`${fg.id}|${p.key}`); }
+    this.dirty(fg);
+    const flt = d.ikeFilter || {};
     for (const p of fg.entries(P1)) {
       if (which && p.key !== which) continue;
       if (o(fg, P1, p, "type") === "dynamic") continue;
+      if (flt.name && flt.name !== p.key) continue;
+      if (flt["rem-addr4"] && flt["rem-addr4"] !== o(fg, P1, p, "remote-gw")) continue;
       const info = this.negotiate(fg, p.key);
       if (d.ike && d.enabled) fg.async.push(...info.log);
       if (info.peerLog && info.peer === undefined) {
@@ -526,4 +563,77 @@ Lab.prototype.routerCrypto = function (r, t) {
     }).join("\n");
   }
   return "% Try: show crypto ikev2 sa | show crypto isakmp sa | show crypto ipsec sa";
+};
+
+// ----- IKE and ESP on the wires (simulator) -----
+// Open wires show what the real exchange would put on the underlay: the IKE messages when a tunnel
+// (re)negotiates, retries while it can't come up, DPD while it's idle, and ESP when traffic flows.
+function espSpi(dev, name) { let h = 0x5a3c1e00; for (const c of `${dev}|${name}`) h = (Math.imul(h ^ c.charCodeAt(0), 16777619)) >>> 0; return "0x" + h.toString(16).padStart(8, "0"); }
+const IKE_STEPS = {
+  "2": [["IKE_SA_INIT request", 0, 596], ["IKE_SA_INIT response", 1, 476], ["IKE_AUTH request", 0, 380], ["IKE_AUTH response", 1, 332]],
+  "1": [["Identity Protection (main mode) 1", 0, 556], ["Identity Protection (main mode) 2", 1, 160], ["Identity Protection (main mode) 3", 0, 380], ["Identity Protection (main mode) 4", 1, 380], ["Identity Protection (main mode) 5", 0, 108], ["Identity Protection (main mode) 6", 1, 92], ["Quick Mode 1", 0, 588], ["Quick Mode 2", 1, 444], ["Quick Mode 3", 0, 76]],
+};
+Lab.prototype.ikeTapOne = function (fg, name, info, kind) {
+  if (!this.taps || !this.taps.size) return;
+  const me = info.local || p1Local(this, fg, fg.entry(P1, name)), gw = ipToInt(o(fg, P1, fg.entry(P1, name), "remote-gw") || "0.0.0.0");
+  if (!me || !gw) return;
+  const own = info.peer && info.peer.fg ? { dev: info.peer.fg } : info.unreachable ? null : ownerOf(this, gw);
+  const peerId = own ? own.dev.id : null;
+  const ver = info.ver || o(fg, P1, fg.entry(P1, name), "ike-version") || "2";
+  const send = (dir, note, size) => { if (dir === 0 || !peerId) this.tapPath(fg.id, { src: me, dst: gw, proto: 17, sport: 500, dport: 500, size, note: `isakmp: ${note}` }); else this.tapPath(peerId, { src: gw, dst: me, proto: 17, sport: 500, dport: 500, size, note: `isakmp: ${note}` }); };
+  if (kind === "dpd") {
+    if (ver === "2") { send(0, "INFORMATIONAL request (DPD)", 80); send(1, "INFORMATIONAL response", 80); }
+    else { send(0, "Informational R-U-THERE", 92); send(1, "Informational R-U-THERE-ACK", 92); }
+    return;
+  }
+  const steps = IKE_STEPS[ver] || IKE_STEPS["2"];
+  if (info.unreachable || info.noGateway || !peerId) { send(0, steps[0][0], steps[0][2]); send(0, steps[0][0] + " (retransmit)", steps[0][2]); return; }
+  if (info.mismatch === "version") { send(0, steps[0][0], steps[0][2]); send(0, steps[0][0] + " (retransmit)", steps[0][2]); return; }
+  if (info.mismatch === "proposal") { send(0, steps[0][0], steps[0][2]); send(1, ver === "2" ? "IKE_SA_INIT response: notify NO_PROPOSAL_CHOSEN" : "Informational: NO-PROPOSAL-CHOSEN", 72); return; }
+  if (info.mismatch === "psk" || info.mismatch === "id") {
+    if (ver === "2") { for (const st of steps.slice(0, 3)) send(st[1], st[0], st[2]); send(1, "IKE_AUTH response: notify AUTHENTICATION_FAILED", 80); }
+    else { for (const st of steps.slice(0, 5)) send(st[1], st[0], st[2]); send(1, "Informational: INVALID-ID-INFORMATION", 92); }
+    return;
+  }
+  for (const st of ver === "2" ? steps : steps.slice(0, info.p1up ? 9 : 6)) send(st[1], st[0], st[2]);
+  if (ver === "2" && info.p1up && !info.up) send(1, "IKE_AUTH response: notify TS_UNACCEPTABLE", 96);
+};
+// called every few seconds while a wire is open in simulator mode
+Lab.prototype.ikeTick = function () {
+  if (!this.taps || !this.taps.size) return;
+  this._ikeSeen = this._ikeSeen || new Map();
+  const now = Date.now();
+  for (const d of this.devices.values()) {
+    if (!(d instanceof FortiGate) || d.kind !== "fortigate" || (this.haRole && this.haRole(d) === "secondary")) continue;
+    for (const p of d.entries(P1)) {
+      if (o(d, P1, p, "type") === "dynamic") continue;
+      const info = this.tunnelInfo(d, p.key);
+      if (!info) continue;
+      const k = `${d.id}|${p.key}`;
+      const seen = this._ikeSeen.get(k);
+      if (!seen || seen.info !== info) { this._ikeSeen.set(k, { info, at: now }); this.ikeTapOne(d, p.key, info, "full"); continue; }
+      if (now - seen.at < 10000) continue;
+      seen.at = now;
+      this.ikeTapOne(d, p.key, info, info.up ? "dpd" : "full");
+    }
+  }
+};
+
+// get vpn ipsec tunnel details | get vpn ipsec tunnel name <phase1>
+Lab.prototype.vpnDetails = function (fg, only) {
+  const out = [];
+  for (const p of fg.entries(P1)) {
+    if (only && p.key !== only) continue;
+    if (o(fg, P1, p, "type") === "dynamic") { out.push(`gateway\n  name: '${p.key}'\n  type: route-based\n  local-gateway: ${intToIp(p1Local(this, fg, p) || 0)}:0 (dynamic)\n  remote-gateway: dial-up\n  dial-up clients: ${this.dialClients(fg, p.key).length + this.fgDialPeers(fg, p.key).length}`); continue; }
+    const info = this.tunnelInfo(fg, p.key) || {};
+    const L = [`gateway`, `  name: '${p.key}'`, `  type: route-based`, `  local-gateway: ${intToIp(p1Local(this, fg, p) || 0)}:0 (static)`, `  remote-gateway: ${o(fg, P1, p, "remote-gw")}:0 (static)`, `  dpd-link: on`, `  mode: ike-v${o(fg, P1, p, "ike-version")}`, `  interface: '${o(fg, P1, p, "interface")}' (3)`, `  rx  packets: ${info.up ? 112 : 0}  bytes: ${info.up ? 13440 : 0}  errors: 0`, `  tx  packets: ${info.up ? 109 : 0}  bytes: ${info.up ? 9156 : 0}  errors: ${info.p1up ? 0 : 3}`, `  dpd: on-demand/negotiated  idle: 20000ms  retry: 3  count: 0`, `  selectors`];
+    for (const x of info.p2 || []) {
+      L.push(`    name: '${x.name}'`, `    auto-negotiate: enable`, `    mode: tunnel`, `    src: 0:${intToIp(network(x.src))}/${maskOf(x.src.len)}:0`, `    dst: 0:${intToIp(network(x.dst))}/${maskOf(x.dst.len)}:0`);
+      if (x.up) L.push(`    SA`, `      lifetime/rekey: 43200/42863`, `      mtu: 1438`, `      tx-esp-seq: 6e`, `      replay: enabled`, `      qat: 0`, `      inbound`, `        spi: 6a1b2c3d`, `        enc: ${String(info.prop || "aes256").split("-")[0]}`, `      outbound`, `        spi: 9e8f7a6b`, `        enc: ${String(info.prop || "aes256").split("-")[0]}`);
+      else L.push(`    SA: none (${x.reason || info.reason || "not negotiated"})`);
+    }
+    if (!(info.p2 || []).length) L.push(`    (none: ${info.reason || "phase 1 not up"})`);
+    out.push(L.join("\n"));
+  }
+  return out.join("\n\n") || "";
 };

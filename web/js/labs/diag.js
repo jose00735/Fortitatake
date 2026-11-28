@@ -4,6 +4,7 @@ import { pick, tokenize } from "./fgt.js";
 import { ipToInt, intToIp, prefixStr, maskStr, hex, inPrefix, parsePrefix } from "./net.js";
 import { FortiGate } from "./fgt.js";
 import { hostConfig, routerConfig, ROUTER_CONFIG_HELP } from "./netcfg.js";
+import { iosRunning, iosTunnelNames } from "./iosconfig.js";
 import { fmtLog } from "./utm.js";
 const LOGCAT = { 0: (x) => x.type === "traffic", 1: (x) => x.type === "event", 2: (x) => x.subtype === "virus", 3: (x) => x.subtype === "webfilter", 4: (x) => x.subtype === "ips" };
 
@@ -30,6 +31,8 @@ Lab.prototype.diagnose = function (fg, toks, line) {
     if (this.routingDiag && fg.kind === "fortigate") { const r = this.routingDiag(fg, rest, head); if (r !== null && r !== undefined) return r; }
     if (this.authDiag && fg.kind === "fortigate") { const r = this.authDiag(fg, rest, raw, head); if (r !== null && r !== undefined) return r; }
     if (head === "get" && match(rest, ["vpn", "ipsec", "tunnel", "summary"]) && this.vpnSummary) return this.vpnSummary(fg);
+    if (head === "get" && match(rest, ["vpn", "ipsec", "tunnel", "details"]) && this.vpnDetails) return this.vpnDetails(fg);
+    if (head === "get" && match(rest, ["vpn", "ipsec", "tunnel", "name"]) && this.vpnDetails) return this.vpnDetails(fg, toks[5]);
     if (head === "get") return getCmd(this, fg, rest, toks.slice(1));
     if (head === "diagnose") return diagCmd(this, fg, rest, toks.slice(1));
     if (head === "execute") return execCmd(this, fg, rest, toks.slice(1));
@@ -172,7 +175,10 @@ function diagCmd(lab, fg, r, raw) {
 
 function sessionList(lab, fg) {
   const f = (fg.dbg.sessFilter) || {};
-  const list = (fg.sessList || []).filter((s) => {
+  // expired sessions leave the table (TCP after its hour, UDP after 3 minutes, ICMP after a minute)
+  const ttl = (s) => (s.proto === 6 ? 3600 : s.proto === 17 ? 180 : 60) * 1000;
+  fg.sessList = (fg.sessList || []).filter((s) => lab.clock - s.start < ttl(s));
+  const list = fg.sessList.filter((s) => {
     if (f.src && intToIp(s.orig.src) !== f.src) return false;
     if (f.dst && intToIp(s.orig.dst) !== f.dst) return false;
     if (f.dport && String(s.orig.dport) !== f.dport) return false;
@@ -180,7 +186,7 @@ function sessionList(lab, fg) {
     return true;
   });
   const out = [];
-  for (const s of list.slice(-20)) {
+  for (const s of list.slice(-50)) {
     const o = s.orig;
     out.push(`session info: proto=${s.proto} proto_state=${s.proto === 6 ? "01" : "00"} duration=${Math.max(1, Math.round((lab.clock - s.start) / 1000))} expire=${s.proto === 6 ? 3596 : 59} timeout=${s.proto === 6 ? 3600 : 0} flags=00000000 socktype=0 sockport=0 av_idx=0 use=3`);
     out.push(`origin-shaper=\nreply-shaper=\nper_ip_shaper=\nclass_id=0 ha_id=0 policy_dir=0 tunnel=/ vlan_cos=0/255`);
@@ -327,7 +333,7 @@ export function hostRun(lab, h, line) {
     ? "Commands: ipconfig [/all|/renew|/release], ping [-n N] [-l size] [-f] <host>, tracert <host>, pathping <host>, nslookup <name>, arp -a, route print, netstat -ano, curl [-k] [-I] <url>, tnc <host> -port <n>, ssh <user>@<host>, telnet <host> [port], ver, systeminfo, hostname, login <user> <password>, forticlient connect|status|disconnect, cls\nAddressing: netsh interface ip show config | set address name=\"Ethernet0\" static <ip> <mask> [<gw>] | dhcp, netsh interface ip set dns name=\"Ethernet0\" static <ip> | dhcp, netsh interface ip add dns name=\"Ethernet0\" <ip> index=2, route add|delete 0.0.0.0 mask 0.0.0.0 <gw>, ipconfig /flushdns\nPowerShell: Get-NetIPConfiguration, New-NetIPAddress, Remove-NetIPAddress, Set-DnsClientServerAddress, Set-NetIPInterface -Dhcp Enabled\nFiles: notepad C:\\Windows\\System32\\drivers\\etc\\hosts, type <file>"
     : "Commands: ip a, ip route, ip neigh, ping [-c N] [-s size] [-M do] <host>, traceroute <host>, nslookup|dig <name>, curl [-k] [-I] <url>, nc -zv <host> <port>, ss -tuln, uname [-a], cat /etc/resolv.conf, ssh <user>@<host>, telnet <host> [port], hostname, login <user> <password>, clear\nAddressing (needs sudo): ip addr add|del <ip/len> dev eth0, ip addr flush dev eth0, ip route add|replace|del default via <gw>, ip link set eth0 up|down, netplan get|apply|try, dhclient [-r] eth0, resolvectl status\nFiles: nano (or vi) /etc/netplan/50-cloud-init.yaml, /etc/resolv.conf, /etc/hosts, /etc/hostname; cat, ls /etc/netplan";
   if (c === "ipconfig" || (c === "ip" && t[1] && "address".startsWith(t[1])) || c === "ifconfig") {
-    if (t[1] && t[1].toLowerCase() === "/renew") { const ok = lab.renew(h); if (!ok) return "An error occurred while renewing interface Ethernet0 : unable to contact your DHCP server. Request has timed out."; }
+    if (t[1] && t[1].toLowerCase() === "/renew") { const ok = lab.renew(h); lab.dhcpTap(h, ok); if (!ok) return "An error occurred while renewing interface Ethernet0 : unable to contact your DHCP server. Request has timed out."; }
     if (t[1] && t[1].toLowerCase() === "/release") { h.lease = null; return "Ethernet adapter Ethernet0:\n\n   Media State . . . . . . . . . . . : Media disconnected"; }
     const a = h.addr();
     const gw = h.gateway();
@@ -435,7 +441,7 @@ function hostCurl(lab, h, args) {
   const p = lab.probe(h.id, { dst: r.ip, proto: 6, dport: port });
   if (!p.ok && p.drop && p.drop.auth && (port === 80 || port === 443)) {
     // identity-based policy: the FortiGate answers with its authentication page
-    h.authPending = { fg: p.drop.auth.fg, policy: p.drop.auth.policy };
+    h.authPending = { fg: p.drop.auth.fg, policy: p.drop.auth.policy, portal: p.drop.auth.portal };
     const portal = `${intToIp(p.drop.auth.portal)}:${scheme === "https" ? 1003 : 1000}`;
     return `HTTP/1.1 303 See Other\nLocation: ${scheme === "https" ? "https" : "http"}://${portal}/fgtauth?0a1b2c3d4e5f6789\n${head ? "" : `\n<html><head><title>Firewall Authentication</title></head><body><h2>Authentication Required</h2><p>Please enter your username and password to continue.</p><form>Username: ____  Password: ____  [Continue]</form></body></html>\n(Type: login <user> <password>)`}`;
   }
@@ -463,15 +469,7 @@ export function routerRun(lab, r, line) {
   if (t === "help" || t === "?") return `${ROUTER_CONFIG_HELP}\nCommands: show ip interface brief, show ip route, show interfaces, show arp, show running-config, show version, show access-lists, show logging, show clock, ping <ip>, traceroute <ip>${r.spec && r.spec.ospf ? ", show ip ospf neighbor" : ""}${r.spec && r.spec.bgp ? ", show ip bgp summary, show ip bgp" : ""}${r.spec && r.spec.ipsec ? ", show crypto ikev2 sa, show crypto ipsec sa" : ""}, ssh -l <user> <ip>, telnet <ip>`;
   const w = t.split(/\s+/);
   const is = (f) => { const fw = f.split(" "); return fw.length === w.length && fw.every((x, i) => x.startsWith(w[i])); };
-  if (is("show running-config")) {
-    const L = ["Building configuration...", "", "Current configuration : 2114 bytes", "!", "version 17.9", "service timestamps log datetime msec", "!", `hostname ${r.hostname || r.id}`, "!", "ip domain name isp.lab", ...((r.dns || []).length ? [`ip name-server ${r.dns.join(" ")}`] : []), "!", "username noc privilege 15 secret 9 $9$ftk$lab", "!"];
-    for (const i of r.ifaces) L.push(`interface ${i.name}`, ...(i.description ? [` description ${i.description}`] : []), i.prefix ? ` ip address ${intToIp(i.prefix.ip)} ${maskStr(i.prefix.len)}` : " no ip address", ...(r.dropPrivate && /inet|internet|up/i.test(i.name) ? [" ip access-group ISP-BOGON-FILTER out"] : []), i.up === false ? " shutdown" : " no shutdown", "!");
-    for (const x of r.routes) L.push(`ip route ${intToIp(x.dst.ip)} ${maskStr(x.dst.len)} ${x.via ? intToIp(x.via) : x.dev === "null" ? "Null0" : x.dev && x.dev !== "internet" ? x.dev : (r.ifaces.find((i) => /inet|internet|up/i.test(i.name)) || r.ifaces[0]).name}`);
-    if (lab.routerCryptoConfig) L.push(...lab.routerCryptoConfig(r));
-    if (r.dropPrivate) L.push("!", "ip access-list extended ISP-BOGON-FILTER", " 10 deny ip 10.0.0.0 0.255.255.255 any", " 20 deny ip 172.16.0.0 0.15.255.255 any", " 30 deny ip 192.168.0.0 0.0.255.255 any", " 40 deny ip 100.64.0.0 0.63.255.255 any", " 1000 permit ip any any");
-    L.push("!", "line vty 0 4", " login local", " transport input ssh telnet", "!", "end");
-    return L.join("\n");
-  }
+  if (is("show running-config") || is("show startup-config")) return iosRunning(lab, r);
   if (is("show logging")) return `Syslog logging: enabled (0 messages dropped, 0 flushes, 0 overruns)\n    Console logging: level debugging\n    Buffer logging:  level debugging, ${r.ifaces.length * 2} messages logged\n\nLog Buffer (8192 bytes):\n` + r.ifaces.map((i) => `*Nov 24 07:00:0${r.ifaces.indexOf(i)}.112: %LINK-3-UPDOWN: Interface ${i.name}, changed state to ${i.up === false ? "down" : "up"}\n*Nov 24 07:00:0${r.ifaces.indexOf(i)}.115: %LINEPROTO-5-UPDOWN: Line protocol on Interface ${i.name}, changed state to ${i.up === false ? "down" : "up"}`).join("\n");
   if (is("show clock")) return `*${new Date(lab.clock - 5 * 3600000).toISOString().slice(11, 23)} COT ${new Date(lab.clock).toDateString()}`;
   if (is("show version")) return `Cisco IOS XE Software, Version 17.09.05a\nCisco IOS Software [Cupertino], Virtual XE Software (X86_64_LINUX_IOSD-UNIVERSALK9-M), Version 17.9.5a, RELEASE SOFTWARE (fc3)\n\n${r.id} uptime is 12 weeks, 4 days, 3 hours, 10 minutes\nSystem image file is "bootflash:packages.conf"\n\ncisco C8000V (VXE) processor (revision VXE) with 1984096K/3075K bytes of memory.\n${r.ifaces.length} Gigabit Ethernet interfaces\n\nConfiguration register is 0x2102`;
@@ -479,7 +477,7 @@ export function routerRun(lab, r, line) {
   if (is("show interfaces")) return r.ifaces.map((i) => `${i.name} is ${i.up === false ? "administratively down" : "up"}, line protocol is ${i.up === false ? "down" : "up"}\n  Internet address is ${i.prefix ? prefixStr(i.prefix) : "unassigned"}\n  MTU 1500 bytes, BW 1000000 Kbit/sec`).join("\n");
   if (is("show access-lists") || is("show ip access-lists")) return r.dropPrivate ? `Extended IP access list ISP-BOGON-FILTER\n    10 deny ip 10.0.0.0 0.255.255.255 any\n    20 deny ip 172.16.0.0 0.15.255.255 any\n    30 deny ip 192.168.0.0 0.0.255.255 any\n    40 deny ip 100.64.0.0 0.63.255.255 any\n    1000 permit ip any any` : "";
   if (/^tr(a(c(e(r(o(u(te?)?)?)?)?)?)?)? \S+/.test(t)) { const ip = ipToInt(w[1]); if (ip === null) return "% Unrecognized host or address, or protocol not running."; return traceroute(lab, r.id, ip, w[1], "ios"); }
-  if (t.startsWith("show ip int")) return r.ifaces.map((i) => `${pad(i.name, 16)}${pad(i.prefix ? intToIp(i.prefix.ip) + "/" + i.prefix.len : "unassigned", 20)}${i.up !== false ? "up" : "administratively down"}`).join("\n");
+  if (t.startsWith("show ip int")) return `Interface              IP-Address      OK? Method Status                Protocol\n` + r.ifaces.map((i) => `${pad(i.name, 23)}${pad(i.prefix ? intToIp(i.prefix.ip) : "unassigned", 16)}YES manual ${pad(i.up !== false ? "up" : "administratively down", 22)}${i.up !== false ? "up" : "down"}`).concat(r.crypto ? Object.entries(r.crypto.tunnels).map(([n, x]) => { const v = lab.routerTunnel && lab.routerTunnel(r, n); const up = !!(v && v.info.up); return `${pad(n, 23)}${pad(x.unnumbered ? (r.ifaces.find((i) => i.name === x.unnumbered)?.prefix ? intToIp(r.ifaces.find((i) => i.name === x.unnumbered).prefix.ip) : "unassigned") : x.ip ? x.ip.split(" ")[0] : "unassigned", 16)}YES TFTP   ${pad(x.shut ? "administratively down" : "up", 22)}${up ? "up" : "down"}`; }) : []).join("\n");
   if (t.startsWith("show ip route")) return r.ifaces.filter((i) => i.prefix).map((i) => `C    ${prefixStr(i.prefix)} is directly connected, ${i.name}`).concat(r.routes.map((x) => `S    ${prefixStr(x.dst)} [1/0] ${x.via ? "via " + intToIp(x.via) : x.dev === "null" ? "via Null0" : x.dev && x.dev !== "internet" ? "is directly connected, " + x.dev : "via Internet uplink"}`)).concat(lab.routerDynamic(r).map((x) => `${x.type.padEnd(5)}${prefixStr(x.dst)} [${x.distance}/${x.metric || 0}] via ${intToIp(x.gw)}`)).join("\n");
   { const d = lab.routerShow && lab.routerShow(r, t); if (d !== null && d !== undefined) return d; }
   { const c = lab.routerCrypto && lab.routerCrypto(r, t); if (c !== null && c !== undefined) return c; }

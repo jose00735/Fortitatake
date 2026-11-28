@@ -213,3 +213,50 @@ func ipsecShow(r req) (map[string]any, error) {
 	}
 	return res, nil
 }
+
+// ipsec.log: {ns, since}: charon's log from a byte offset (the IKE debug stream), and the next offset
+func ipsecLog(r req) (map[string]any, error) {
+	ns := r.str("ns")
+	if err := checkNS(ns); err != nil {
+		return nil, err
+	}
+	f, err := os.Open(filepath.Join(ipsecDir(ns), "charon.log"))
+	if err != nil {
+		return map[string]any{"lines": []string{}, "next": 0, "running": false}, nil
+	}
+	defer f.Close()
+	st, _ := f.Stat()
+	since := int64(r.num("since", 0))
+	if since < 0 { // start following from the end
+		return map[string]any{"lines": []string{}, "next": st.Size(), "running": true}, nil
+	}
+	if since > st.Size() {
+		since = 0
+	}
+	if st.Size()-since > 64*1024 {
+		since = st.Size() - 64*1024
+	}
+	buf := make([]byte, st.Size()-since)
+	n, _ := f.ReadAt(buf, since)
+	text := string(buf[:n])
+	cut := strings.LastIndex(text, "\n") + 1
+	lines := []string{}
+	if cut > 0 {
+		lines = strings.Split(strings.TrimRight(text[:cut], "\n"), "\n")
+	}
+	return map[string]any{"lines": lines, "next": since + int64(cut), "running": true}, nil
+}
+
+// ipsec.reset: {ns, conn}: tear the IKE SA down and negotiate it again (diagnose vpn ike gateway clear)
+func ipsecReset(r req) (map[string]any, error) {
+	ns, conn := r.str("ns"), r.str("conn")
+	if err := checkNS(ns); err != nil {
+		return nil, err
+	}
+	if !nameRe.MatchString(conn) {
+		return nil, fmt.Errorf("bad connection name %q", conn)
+	}
+	swanctl(ns, 5*time.Second, "--terminate", "--ike", conn, "--force", "--timeout", "2")
+	out, e, _, _ := swanctl(ns, 12*time.Second, "--initiate", "--ike", conn, "--timeout", "8")
+	return map[string]any{"output": strings.TrimSpace(out + e)}, nil
+}

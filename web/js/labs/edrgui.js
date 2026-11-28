@@ -10,19 +10,37 @@ const CLS = ["Malicious", "Suspicious", "PUP", "Likely Safe", "Safe"];
 const clsKey = (c) => String(c || "").toLowerCase().replace(/\s+/g, "-");
 const POLICIES = ["Execution Prevention", "Exfiltration Prevention", "Ransomware Prevention", "Device Control"];
 
-export function openEdrGui({ run, edrId, exec, onClose }) {
+// The window around a console: docked in the lab's console pane (with a way back to the terminal), or
+// on its own; Maximize fills the screen, Escape or Restore goes back.
+export function frameControls(el, { mount, onTerminal, onClose }) {
+  const top = $(".edr-top", el);
+  const bar = h(`<span class="edr-tools"><button class="edr-x" data-max aria-pressed="false" title="Fill the screen">Maximize</button>${mount ? `<button class="edr-x" data-term title="Back to the command line on this device">Terminal</button>` : `<button class="edr-x" data-close aria-label="Close the console">✕</button>`}</span>`);
+  top.appendChild(bar);
+  const mx = $("[data-max]", bar);
+  const setMax = (on) => { el.classList.toggle("max", on); mx.textContent = on ? "Restore" : "Maximize"; mx.setAttribute("aria-pressed", on); };
+  mx.onclick = () => setMax(!el.classList.contains("max"));
+  const t = $("[data-term]", bar); if (t) t.onclick = () => { setMax(false); onTerminal && onTerminal(); };
+  const c = $("[data-close]", bar); if (c) c.onclick = () => onClose && onClose();
+  el.addEventListener("keydown", (e) => { if (e.key !== "Escape") return; if (el.classList.contains("max")) { setMax(false); e.stopPropagation(); } else if (!mount) onClose && onClose(); });
+  return {
+    show() { if (mount) { el.classList.add("docked"); mount.replaceChildren(el); } else { document.body.appendChild(el); el.focus(); } },
+    setMax,
+  };
+}
+
+export function openEdrGui({ run, edrId, exec, onClose, mount, onTerminal }) {
   const lab = run.lab;
   const mgr = lab.dev(edrId);
   let tab = "events", sel = null, filter = "";
   const el = h(`<section class="edr-gui" role="dialog" aria-label="FortiEDR console on ${esc(edrId)}" tabindex="-1">
-    <header class="edr-top"><span class="edr-brand">EDR Central Manager</span><span class="edr-host">${esc(mgr.hostname || edrId)} · ${esc(intToIp(mgr.ip() || 0))}</span><button class="edr-x" aria-label="Close the console">✕</button></header>
+    <header class="edr-top"><span class="edr-brand">EDR Central Manager</span><span class="edr-host">${esc(mgr.hostname || edrId)} · ${esc(intToIp(mgr.ip() || 0))}</span></header>
     <nav class="edr-nav" role="tablist">
       ${[["dash", "Dashboard"], ["events", "Event Viewer"], ["forensics", "Forensics"], ["inventory", "Inventory"], ["settings", "Security Settings"]].map(([k, l]) => `<button role="tab" data-t="${k}">${l}</button>`).join("")}
     </nav>
     <main class="edr-main"></main>
   </section>`);
-  document.body.appendChild(el);
   const main = $(".edr-main", el);
+  const ctl = frameControls(el, { mount, onTerminal, onClose: () => close() });
   const act = (cmd) => { const out = exec(edrId, cmd); render(); return out; };
   const evs = () => lab.edrEvents(mgr);
   const badge = (c) => `<span class="edr-cls edr-${clsKey(c)}">${esc(c)}</span>`;
@@ -109,11 +127,9 @@ export function openEdrGui({ run, edrId, exec, onClose }) {
   };
   $$(".edr-nav button", el).forEach((b) => (b.onclick = () => { tab = b.dataset.t; render(); }));
   const close = () => { clearInterval(timer); el.remove(); onClose && onClose(); };
-  $(".edr-x", el).onclick = close;
-  el.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
   const timer = setInterval(() => { if (!document.body.contains(el)) { clearInterval(timer); return; } const a = document.activeElement; if (!(el.contains(a) && /^(SELECT|INPUT)$/.test(a.tagName))) render(); }, 2500);
-  window.addEventListener("hashchange", close, { once: true });
+  if (!mount) window.addEventListener("hashchange", close, { once: true });
   render();
-  el.focus();
-  return { close };
+  ctl.show();
+  return { close, el };
 }

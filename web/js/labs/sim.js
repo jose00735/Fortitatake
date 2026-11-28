@@ -2,6 +2,7 @@
 // It answers "what would this packet do" from the devices' current config, and feeds debug flow and the sniffer.
 import { FortiGate } from "./fgt.js";
 import { hostsEntry } from "./netcfg.js";
+import { iosTunnelNames } from "./iosconfig.js";
 import { ipToInt, intToIp, parsePrefix, inPrefix, isPrivate, prefixStr, hex, rng, lenToMask, network } from "./net.js";
 
 const ICMP = 1, TCP = 6, UDP = 17;
@@ -461,13 +462,45 @@ export class Lab {
   }
   // wire taps (click a link on the map): every hop that crosses a segment reaches the taps on it
   emitTap(prev, next, port, pkt) {
-    const seg = this.segOf(next.id, port);
+    // into the Internet cloud the port name says little: the wire is the segment both ends share
+    const seg = (next.kind === "cloud" ? this.segments.find((s) => !s.cable && s.members.some((m) => m.dev === prev.id) && s.members.some((m) => m.dev === next.id)) : null) || this.segOf(next.id, port);
     if (!seg) return;
     for (const t of this.taps.values()) {
       if (t.seg !== seg.id) continue;
       if (t.hub && prev.id !== t.cap && next.id !== t.cap) continue;
-      t.push({ dir: next.id === t.cap ? "in" : "out", text: describePkt(pkt) });
+      t.push({ dir: next.id === t.cap ? "in" : "out", text: describePkt(pkt), pkt });
     }
+  }
+  // a packet that stays on one segment (DHCP, broadcasts): offered to the taps on that wire only
+  tapLocal(devId, port, pkt, dir = "out") {
+    if (!this.taps || !this.taps.size || this.quiet) return;
+    const seg = this.segOf(devId, port) || this.segOf(devId, null);
+    if (!seg) return;
+    for (const t of this.taps.values()) {
+      if (t.seg !== seg.id) continue;
+      if (t.hub && t.cap !== devId && !seg.members.some((m) => m.dev === t.cap)) continue;
+      t.push({ dir: t.cap === devId ? dir : dir === "out" ? "in" : "out", text: describePkt(pkt), pkt });
+    }
+  }
+  // what ipconfig /renew puts on the wire
+  dhcpTap(h, ok) {
+    const fg = h.lease && this.dev(h.lease.fgt);
+    const tapOn = this.taps && this.taps.size;
+    if (!tapOn && !(fg && fg.dbg && fg.dbg.sniffer)) return;
+    const local = this.tapLocal.bind(this);
+    this.tapLocal = (devId, port, pkt, dir = "out") => { if (tapOn) local(devId, port, pkt, dir); if (fg) this.sniff(fg, h.lease.intf, dir === "out" ? "in" : "out", pkt); };
+    try { this._dhcpTap(h, ok); } finally { delete this.tapLocal; }
+  }
+  _dhcpTap(h, ok) {
+    const BC = 0xffffffff, port = h.port;
+    const xid = (Math.imul(h.id.length * 2654435761, 7) >>> 0).toString(16).slice(0, 8).padStart(8, "0");
+    const pk = (src, dst, sport, dport, note, size) => ({ src, dst, proto: UDP, sport, dport, size, note, dhcp: { xid, type: note.split(" ")[1], yi: h.lease ? h.lease.prefix.ip : 0 } });
+    if (!ok || !h.lease) { for (let i = 0; i < 3; i++) this.tapLocal(h.id, port, pk(0, BC, 68, 67, `BOOTP/DHCP Discover xid 0x${xid}`, 300)); return; }
+    const srv = h.lease.server;
+    this.tapLocal(h.id, port, pk(0, BC, 68, 67, `BOOTP/DHCP Discover xid 0x${xid}`, 300));
+    this.tapLocal(h.id, port, pk(srv, BC, 67, 68, `BOOTP/DHCP Offer ${intToIp(h.lease.prefix.ip)} xid 0x${xid}`, 300), "in");
+    this.tapLocal(h.id, port, pk(0, BC, 68, 67, `BOOTP/DHCP Request ${intToIp(h.lease.prefix.ip)} xid 0x${xid}`, 300));
+    this.tapLocal(h.id, port, pk(srv, BC, 67, 68, `BOOTP/DHCP ACK ${intToIp(h.lease.prefix.ip)} xid 0x${xid}`, 300), "in");
   }
   sniff(fg, intf, dir, pkt) {
     if (this.quiet) return;
@@ -486,6 +519,7 @@ export class Lab {
   // send pkt from device `from`; returns {delivered, reply, path, drop}
   send(fromId, pkt, opts = {}) {
     const res = { path: [], fgt: [], drop: null, delivered: null };
+    if (opts.hops) res.hops = [];
     let at = this.dev(fromId);
     let port = null;
     let p = { ttl: 64, ...pkt };
@@ -495,6 +529,7 @@ export class Lab {
       if (step.delivered) { res.delivered = { dev: at.id, pkt: step.pkt }; return res; }
       const prev = at;
       ({ dev: at, port, pkt: p } = step);
+      if (res.hops) res.hops.push([prev, at, port, p]);
       if (this.taps && this.taps.size && !this.quiet) this.emitTap(prev, at, port, p);
     }
     if (!res.drop) res.drop = { dev: at && at.id, reason: "loop" };
@@ -554,7 +589,7 @@ export class Lab {
     const rt = cands[0];
     if (!rt || (r.dropPrivate && isPrivate(pkt.dst) && rt.dst.len === 0)) { res.drop = { dev: r.id, reason: `no route to ${intToIp(pkt.dst)}` }; return null; }
     if (rt.dev === "null") { res.drop = { dev: r.id, reason: `route to Null0 for ${prefixStr(rt.dst)}` }; return null; }
-    if (rt.dev && r.spec && (r.spec.ipsec || []).some((t) => t.name === rt.dev)) return this.routerTunnelOut(r, rt.dev, pkt, res);
+    if (rt.dev && rt.dev !== "internet" && rt.dev !== "null" && iosTunnelNames(r).has(rt.dev)) return this.routerTunnelOut(r, rt.dev, pkt, res);
     if (rt.dev === "internet" || rt.via === null) {
       const seg = this.segments.find((s) => s.members.some((m) => m.dev === r.id) && s.members.some((m) => this.dev(m.dev) instanceof Cloud));
       if (!seg) { res.drop = { dev: r.id, reason: "no uplink" }; return null; }
@@ -771,9 +806,12 @@ export class Lab {
     const replyKey = sessKey(pkt.proto, dst, pkt.proto === ICMP ? sport : dport, out.src, pkt.proto === ICMP ? sport : out.sport);
     fg.sessions.set(replyKey, sess);
     sess.key = replyKey;
-    fg.sessList = fg.sessList || [];
-    fg.sessList.push(sess);
-    if (fg.sessList.length > 200) fg.sessList.shift();
+    // the session table shows what people sent: the grader's and the simulator's own quiet probes stay out
+    if (!this.quiet) {
+      fg.sessList = (fg.sessList || []).filter((x) => x.key !== replyKey);
+      fg.sessList.push(sess);
+      if (fg.sessList.length > 200) fg.sessList.shift();
+    }
     if (isTunnel) return this.tunnelForward(fg, outI, out, res, tl, done, ev);
     this.sniff(fg, outI.name, "out", out);
     return this.forwardOnSeg(outI.seg, gw, out, res, fg.id, rt.type === "C" ? `no ARP reply from ${intToIp(gw)} on ${outI.name}` : `gateway ${intToIp(gw)} does not answer ARP on ${outI.name}`);
@@ -847,7 +885,7 @@ export class Lab {
       answers = h ? (got.proto === ICMP ? h.services.has("icmp") : h.services.has(`${PNAME[got.proto]}/${got.dport}`))
         : realInternet(got.dst) && (got.proto === ICMP || (got.proto === TCP && (got.dport === 80 || got.dport === 443)) || (got.proto === UDP && got.dport === 53));
     }
-    else if (target instanceof Router) answers = got.proto === ICMP || (got.proto === TCP && (got.dport === 22 || got.dport === 23)) || (got.proto === UDP && (got.dport === 500 || got.dport === 4500) && !!(target.spec && target.spec.ipsec)); // vty lines: SSH and Telnet; IKE on a crypto router
+    else if (target instanceof Router) answers = got.proto === ICMP || (got.proto === TCP && (got.dport === 22 || got.dport === 23)) || (got.proto === UDP && (got.dport === 500 || got.dport === 4500) && iosTunnelNames(target).size > 0); // vty lines: SSH and Telnet; IKE on a crypto router
     out.reached = target.id;
     out.seenSrc = got.src;
     out.seenDst = got.dst;
@@ -866,8 +904,9 @@ export class Lab {
     out.replySrc = rev.delivered.pkt.src;
     return out;
   }
-  sendFromFgt(fg, rp) {
+  sendFromFgt(fg, rp, opts = {}) {
     const res = { path: [], fgt: [], drop: null, delivered: null };
+    if (opts.hops) res.hops = [];
     const rt = this.fgtLookup(fg, rp.dst);
     if (!rt || rt.blackhole) { res.drop = { dev: fg.id, reason: "no route back" }; return res; }
     const outI = this.fgtIntfs(fg).find((i) => i.name === rt.dev);
@@ -876,6 +915,7 @@ export class Lab {
     const step = this.forwardOnSeg(outI.seg, nh, rp, res, fg.id);
     if (!step) return res;
     let at = step.dev, port = step.port, p = step.pkt;
+    if (res.hops) res.hops.push([fg, at, port, p]);
     if (this.taps && this.taps.size && !this.quiet) this.emitTap(fg, at, port, p);
     for (let hop = 0; hop < 24 && at; hop++) {
       const st = this.process(at, port, p, res, false);
@@ -883,9 +923,22 @@ export class Lab {
       if (st.delivered) { res.delivered = { dev: at.id, pkt: st.pkt }; return res; }
       const prev = at;
       ({ dev: at, port, pkt: p } = st);
+      if (res.hops) res.hops.push([prev, at, port, p]);
       if (this.taps && this.taps.size && !this.quiet) this.emitTap(prev, at, port, p);
     }
     return res;
+  }
+  // Packets the simulator doesn't walk for real (IKE, ESP, DHCP, keepalives) shown on any open wire:
+  // the path is worked out quietly, then each hop is offered to the taps.
+  tapPath(fromId, pkt) {
+    if (!this.taps || !this.taps.size || this.quiet) return false;
+    const from = this.dev(fromId);
+    if (!from) return false;
+    this.quiet = (this.quiet || 0) + 1;
+    let res;
+    try { res = from instanceof FortiGate ? this.sendFromFgt(from, { ttl: 64, ...pkt }, { hops: true }) : this.send(fromId, { ttl: 64, ...pkt }, { hops: true }); } finally { this.quiet--; }
+    for (const [a, b, port, p] of res.hops || []) this.emitTap(a, b, port, { ...p, note: pkt.note });
+    return !!res.delivered;
   }
   resolve(fromId, name, opts = {}) {
     if (/^\d+\.\d+\.\d+\.\d+$/.test(name)) return { ip: ipToInt(name) };
@@ -963,6 +1016,9 @@ function localSvc(pkt, fg) {
 }
 export function describePkt(p) {
   const s = intToIp(p.src), d = intToIp(p.dst);
+  if (p.proto === 50) return `${s} -> ${d}: ip-proto-50 ${p.size || 136}${p.note ? ` (ESP spi=${p.note})` : ""}`;
+  if (p.proto === 89) return `${s} -> ${d}: ip-proto-89 ${p.size || 64}${p.note ? ` (OSPF ${p.note})` : ""}`;
+  if (p.proto === UDP && p.note) return `${s}.${p.sport} -> ${d}.${p.dport}: udp ${p.size || 40} (${p.note})`;
   if (p.proto === ICMP) return `${s} -> ${d}: icmp: ${p.icmpType === 0 ? "echo reply" : p.icmpType === 8 ? "echo request" : "type " + p.icmpType}`;
   if (p.proto === TCP) return `${s}.${p.sport} -> ${d}.${p.dport}: ${p.flags === "SA" ? "syn " + 2214851107 + " ack " + 3459283735 : "syn " + 3459283734}`;
   if (p.proto === UDP) return `${s}.${p.sport} -> ${d}.${p.dport}: udp ${p.size || 40}`;
@@ -979,6 +1035,9 @@ export function bpf(expr, p) {
     if (w === "icmp") return p.proto === ICMP;
     if (w === "tcp") return p.proto === TCP;
     if (w === "udp") return p.proto === UDP;
+    if (w === "esp") return p.proto === 50;
+    if (w === "ip" && t[i] === "proto") { i++; const n = t[i++]; return p.proto === (n === "esp" ? 50 : n === "ospf" ? 89 : Number(n)); }
+    if (w === "proto") { const n = t[i++]; return p.proto === (n === "esp" ? 50 : n === "ospf" ? 89 : Number(n)); }
     if (w === "host") { const ip = ipToInt(t[i++]); return p.src === ip || p.dst === ip; }
     if (w === "src" || w === "dst") {
       let k = t[i++]; if (k === "host") k = t[i++];

@@ -29,7 +29,9 @@ export function parseTcpdump(line) {
   } else {
     const len = (/\((\d+)\)\s*$/.exec(rest) || /length (\d+)/.exec(rest) || [])[1] || 0;
     const [fa, fp] = splitPort(from), [ta, tp] = splitPort(to);
-    text = /^\d+$/.test(fp) ? `${fa}.${fp} -> ${ta}.${tp}: udp ${len}` : `${from} -> ${to}: ${rest}`;
+    // the protocol tcpdump recognised rides along in brackets on the wire windows (FortiOS shows only "udp N")
+    const what = /^isakmp/.test(rest) ? ` (${rest.replace(/\s*\[.*$/, "").slice(0, 60)})` : /^NONESP-encap|^UDP-encap/.test(rest) ? " (isakmp nat-t)" : /^BOOTP\/DHCP/.test(rest) ? ` (${rest.replace(/, length.*$/, "")})` : /^OSPF/.test(rest) ? ` (${rest.slice(0, 40)})` : "";
+    text = /^\d+$/.test(fp) ? `${fa}.${fp} -> ${ta}.${tp}: udp ${len}${what}` : `${from} -> ${to}: ${rest}`;
   }
   return { ts: Number(ts), intf, dir: dir === "Out" ? "out" : "in", text };
 }

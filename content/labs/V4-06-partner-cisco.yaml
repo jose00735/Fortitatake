@@ -107,6 +107,8 @@ parts:
       - "Make FGT-BOG present the identity TDV's IKEv2 profile matches."
       - "Prove the EDI path: SSH from HQ-PC to 10.99.0.10."
     checks:
+      - text: "FGT-BOG presents the identity TDV's profile matches (TDV-EDGE's config stays as the partner sent it)"
+        config: {dev: FGT-BOG, path: vpn ipsec phase1-interface, key: TDV, attr: localid, equals: andes-hq}
       - text: "TDV is up on FGT-BOG"
         tunnel: {dev: FGT-BOG, name: TDV}
       - text: "HQ-PC reaches the EDI server over SSH through the tunnel"

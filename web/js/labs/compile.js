@@ -9,7 +9,7 @@ import { ipsPlan, ipsNft, ipsLoadReq, ATTACKER_IP } from "./ips.js";
 import { NOT_INTERNET_CIDRS } from "./sim.js";
 import { FortiGate } from "./fgt.js";
 import { fgView, routerViews, viewsAt, swanConf, cname } from "./ike.js";
-import { ipToInt, intToIp, parsePrefix, prefixStr, network, isPrivate } from "./net.js";
+import { ipToInt, intToIp, parsePrefix, prefixStr, network, isPrivate, inPrefix } from "./net.js";
 
 // what each kind of device announces in the SSH version exchange
 const SSH_BANNER = { windows: "SSH-2.0-OpenSSH_for_Windows_9.5", linux: "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.5", ios: "SSH-2.0-Cisco-1.25", fortios: "SSH-2.0-FortiSSH_7.4" };
@@ -214,6 +214,7 @@ export function compile(lab) {
 
   // ----- FortiGates -----
   const notes = [];
+  const auth = {}, dhcp = {};
   for (const fg of devs.filter((d) => d instanceof FortiGate)) {
     const dev = topo.devices.find((x) => x.name === fg.id);
     dev.sysctl = { "net.ipv4.conf.all.arp_ignore": "1", "net.ipv4.conf.all.rp_filter": "0", "net.ipv4.conf.default.rp_filter": "0",
@@ -259,6 +260,8 @@ export function compile(lab) {
     }
     const out = fgtRules(lab, fg, intfs, notes);
     nft[fg.id] = out.rules;
+    if (out.auth) auth[fg.id] = out.auth;
+    if (agentAtLeast(lab, "0.17")) { const pools = dhcpPools(lab, fg, intfs); if (pools.length) dhcp[fg.id] = pools; }
     // VIP and IP-pool addresses the FortiGate answers ARP for: extra /32s on the interface
     for (const p of out.proxies) if (!topo.addrs.some((a) => a.dev === p.dev && a.cidr === p.cidr)) topo.addrs.push({ dev: p.dev, if: p.if, cidr: p.cidr });
     const ap = adminPorts(fg);
@@ -278,7 +281,7 @@ export function compile(lab) {
     // the lab Internet's attacker address, for the attack runner
     if (topo.internet) topo.addrs.push({ dev: topo.internet.ns, if: "lo", cidr: ATTACKER_IP + "/32" });
   }
-  return { topo, nft, listen, where, notes, extra, ips, frr, ike, ver: lab.ver };
+  return { topo, nft, listen, where, notes, extra, ips, frr, ike, auth, dhcp, ver: lab.ver };
 }
 
 // ---------------------------------------------------------------- IPsec
@@ -457,12 +460,15 @@ function fgtRules(lab, fg, intfs, notes) {
 
   // policies, in FortiOS order: first match wins
   const fwd = [], post = [];
+  const idOn = agentAtLeast(lab, "0.17");
+  const idPols = [], authPre = [];
   let auto = 900000;
   for (const p of policies) {
     const v = (a) => fg.val("firewall policy", p, a);
     const id = /^\d+$/.test(p.key) ? Number(p.key) : auto++;
     if (!lab.schedMatch(fg, fg.one("firewall policy", p, "schedule"))) continue; // the lab clock decides schedules
-    if (v("groups").length || v("users").length) { notes.push(`${fg.id}: identity policy ${p.key} isn't compiled`); continue; }
+    const ident = v("groups").length || v("users").length;
+    if (ident && !idOn) { notes.push(`${fg.id}: identity policy ${p.key} isn't compiled (FortiTatake OS 0.17+ runs firewall authentication)`); continue; }
     const action = fg.one("firewall policy", p, "action") === "accept" ? "accept" : "drop";
     const head = ifMatch("iifname", v("srcintf")) + ifMatch("oifname", v("dstintf"));
     const sneg = fg.one("firewall policy", p, "srcaddr-negate") === "enable" ? "!= " : "";
@@ -480,7 +486,18 @@ function fgtRules(lab, fg, intfs, notes) {
     const terms = v("service").flatMap((s) => svc(s));
     // deny logs go to the kernel log, which FortiTatake turns into FortiOS traffic logs (reallog.js)
     const logDeny = action === "drop" && fg.one("firewall policy", p, "logtraffic") !== "disable" ? `log prefix "FTKD ${fg.id} ${id} " ` : "";
-    for (const dm of dsts) for (const t of terms.length ? terms : []) fwd.push(`  ${head}${sm}${dm}${svcTerm(t)}ct mark set ${id} ${logDeny}${action}`);
+    // identity-based policy: only sources a portal login put in this policy's set match; the rest fall
+    // through to later policies, and their web traffic is sent to the authentication portal on port 1000
+    let im = "";
+    if (ident) {
+      const setName = `ap${idPols.length + 1}`;
+      idPols.push({ id, set: setName, groups: v("groups"), users: v("users"), srcintf: v("srcintf") });
+      im = `ip saddr @${setName} `;
+      const webDst = dst === null ? "" : dst.length ? `ip daddr ${dneg}${set(dst)} ` : null;
+      if (action === "accept" && webDst !== null && (!terms.length || terms.some((t) => t.proto === null || (t.proto === "tcp" && t.ports.some((x) => x === "80" || /^(\d+)-(\d+)$/.test(x) && Number(x.split("-")[0]) <= 80 && Number(x.split("-")[1]) >= 80)))))
+        authPre.push(`  ${ifMatch("iifname", v("srcintf"))}${sm}${webDst}ip saddr != @ag_any tcp dport 80 redirect to :1000`);
+    }
+    for (const dm of dsts) for (const t of terms.length ? terms : []) fwd.push(`  ${head}${sm}${im}${dm}${svcTerm(t)}ct mark set ${id} ${logDeny}${action}`);
     if (action === "accept" && fg.one("firewall policy", p, "nat") === "enable") {
       const outIfs = ifMatch("oifname", v("dstintf"));
       const poolName = fg.one("firewall policy", p, "ippool") === "enable" ? v("poolname")[0] : null;
@@ -520,10 +537,17 @@ function fgtRules(lab, fg, intfs, notes) {
   const bgpRoot = fg.cfg.get("router bgp");
   if (bgpRoot) { const nb = bgpRoot.children.get("neighbor"); const peers = nb ? nb.list().map((e) => e.key).filter((x) => /^\d+\.\d+\.\d+\.\d+$/.test(x)) : []; if (peers.length) inp.push(`  ip saddr { ${peers.join(", ")} } tcp dport 179 accept`); }
   for (const s of fg.entries("system dhcp server")) { const i = fg.one("system dhcp server", s, "interface"); if (i) inp.push(`  iifname ${q(i)} udp dport 67 accept`); }
+  const auth = idPols.length ? authPlan(lab, fg, idPols) : null;
+  if (auth) {
+    const ifs = [...new Set(idPols.flatMap((x) => x.srcintf).filter((x) => x !== "any").flatMap(zoneMembers))];
+    inp.push(`  ${ifs.length && !idPols.some((x) => x.srcintf.includes("any")) ? `iifname ${set(ifs.map(q))} ` : ""}tcp dport 1000 accept`);
+  }
+  // the sets start empty; who is logged in already is added after a reload (real.js), so the ruleset text stays the same
+  const sets = auth ? [...idPols.map((x) => x.set), "ag_any"].map((n) => ` set ${n} { type ipv4_addr; flags timeout; }\n`).join("") : "";
 
   const rules = `table ip ftk {
- chain ftk_pre { type nat hook prerouting priority dstnat; policy accept;
-${pre.join("\n")}
+${sets} chain ftk_pre { type nat hook prerouting priority dstnat; policy accept;
+${pre.concat(authPre).join("\n")}
  }
  chain ftk_fwd { type filter hook forward priority filter; policy drop;
   ct state established,related accept
@@ -540,5 +564,68 @@ ${post.join("\n")}
 ${inp.join("\n")}
  }
 }`;
-  return { rules, proxies, dns };
+  return { rules, proxies, dns, auth };
+}
+
+// config system dhcp server -> the agent's DHCP server (agent 0.17+), so a lab PC's renew is a real DORA
+function dhcpPools(lab, fg, intfs) {
+  const S = "system dhcp server", out = [];
+  for (const srv of fg.entries(S)) {
+    if (fg.one(S, srv, "status") === "disable") continue;
+    const i = intfs.find((x) => x.name === fg.one(S, srv, "interface"));
+    const ranges = srv.children.get("ip-range");
+    const r = ranges && ranges.list()[0];
+    if (!i || !i.prefix || !r || !IFOK.test(i.name)) continue;
+    const start = fg.val(S, r, "start-ip", ["ip-range"])[0], end = fg.val(S, r, "end-ip", ["ip-range"])[0];
+    if (!ipToInt(start) || !ipToInt(end) || !inPrefix(ipToInt(start), i.prefix)) continue; // FortiOS serves nothing from a range outside the interface subnet
+    const mask = fg.one(S, srv, "netmask");
+    const svc = fg.one(S, srv, "dns-service");
+    const dns = svc === "local" ? [i.prefix.ip] : svc === "default" ? lab.fgtDns(fg) : ["dns-server1", "dns-server2"].map((k) => fg.one(S, srv, k)).filter((x) => x && x !== "0.0.0.0").map(ipToInt);
+    const gw = fg.one(S, srv, "default-gateway");
+    out.push({ intf: i.name, server: intToIp(i.prefix.ip), start, end, mask: mask && mask !== "0.0.0.0" ? mask : lenMask(i.prefix.len), router: gw && gw !== "0.0.0.0" ? gw : "", dns: dns.map(intToIp), lease: Number(fg.one(S, srv, "lease-time") || 604800) });
+  }
+  return out;
+}
+const lenMask = (len) => { const m = len === 0 ? 0 : (0xffffffff << (32 - len)) >>> 0; return [24, 16, 8, 0].map((s) => (m >>> s) & 255).join("."); };
+
+// Firewall authentication on the real network (agent 0.17+): which credentials the portal accepts and
+// which identity policies each one opens, worked out here with the same LDAP/RADIUS/local checks the
+// simulator uses (FortiTatake knows the directory's users), plus who is already logged in: the
+// simulator's auth list and FSSO logons, which a ruleset reload must not forget.
+function authPlan(lab, fg, idPols) {
+  const lcs = (x) => String(x || "").toLowerCase();
+  const cands = new Map();
+  const add = (user, pass) => { if (user && pass !== undefined && pass !== "") cands.set(lcs(user) + "\0" + pass, { user: String(user), pass: String(pass) }); };
+  for (const u of fg.entries("user local")) add(u.key, (u.attrs.get("passwd") || [""])[0]);
+  for (const d of lab.devices.values()) {
+    const dir = d.spec && d.spec.directory;
+    if (!dir) continue;
+    for (const u of dir.users || []) { add(u.sam, u.pass); if (dir.domain) add(`${u.sam}@${dir.domain}`, u.pass); }
+  }
+  const creds = [];
+  const setsFor = (who) => idPols.filter((x) => lab.identityOk(fg, who, x.groups, x.users)).map((x) => x.set);
+  lab.quiet = (lab.quiet || 0) + 1;
+  try {
+    for (const c of cands.values()) {
+      const r = lab.groupsForLogin(fg, c.user, c.pass);
+      if (!r.ok) continue;
+      const sets = setsFor({ method: r.method, fgGroups: r.groups, localUser: r.localUser, user: c.user });
+      creds.push({ user: c.user, pass: c.pass, groups: r.groups, sets });
+    }
+  } finally { lab.quiet--; }
+  const mins = Number(fg.one("user setting", fg.obj("user setting"), "auth-timeout") || 5);
+  const now = {};
+  const put = (set, el) => { const L = (now[set] = now[set] || []); const ip = el.split(" ")[0]; if (!L.some((x) => x.split(" ")[0] === ip)) L.push(el); };
+  for (const a of fg.authList || []) {
+    const left = Math.max(30, Math.round(mins * 60 - (lab.clock - a.since) / 1000));
+    for (const st of setsFor(a)) put(st, `${intToIp(a.ip)} timeout ${left}s`);
+    put("ag_any", `${intToIp(a.ip)} timeout ${left}s`);
+  }
+  // FSSO logons stay when a check wants nobody logged in through the portal (`fresh`)
+  const fixed = {};
+  for (const ag of lab.fssoAgents ? lab.fssoAgents(fg) : []) for (const l of ag.logons) {
+    const who = { ip: l.ip, user: l.user, method: "fsso", fgGroups: lab.fssoGroupsFor(fg, l.groups) };
+    for (const st of [...setsFor(who), "ag_any"]) { put(st, intToIp(l.ip)); (fixed[st] = fixed[st] || []).includes(intToIp(l.ip)) || fixed[st].push(intToIp(l.ip)); }
+  }
+  return { now, fixed, serve: { port: 1000, all_set: "ag_any", timeout: mins * 60, creds } };
 }

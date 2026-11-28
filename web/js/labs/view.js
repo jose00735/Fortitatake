@@ -1,5 +1,9 @@
 // Labs screens: the catalogue and the lab runner (ticket, topology, consoles, checks).
 import { openEdrGui } from "./edrgui.js";
+import { openSiemGui } from "./siemgui.js";
+import { buildPcap } from "./pcap.js";
+import { parseSas, realSummary, realGateways, realTunnels, ikeLogLine } from "./realvpn.js";
+import { fgView, cname } from "./ike.js";
 import { EDR_TESTS } from "./edrlive.js";
 import { ipsLogRec, ATTACKER_IP, attackSource, attackTarget, attackRequests, attackPort, TLS_PORTS } from "./ips.js";
 import { seqTarget, seqText, edrVerdict } from "./seq.js";
@@ -7,15 +11,16 @@ import { trafficPlan, BASELINE_RATE, BASELINE_HOURS, virtualTime, summarize, fmt
 import { h, $, $$, esc, md, inline, icon } from "../core.js";
 import { S, record } from "../state.js";
 import { LabRun } from "./runtime.js";
-import { RealNet } from "./real.js";
+import { RealNet, portalFor } from "./real.js";
 import { RealLogs } from "./reallog.js";
 import { realHostCmd, realRouterCmd, realResolve } from "./realcli.js";
 import { parseRemoteCmd, connectError, connectedLines, passPrompt, closedLine, ServerSession } from "./remote.js";
 import { parseTcpdump, parseSnifferCmd, safeFilter, snifferHeader, snifferLine, localStamp, fortiPing, traceRules, FlowTrace, parseConntrack, formatSessions, formatRoutes, routeHelpers } from "./realdiag.js";
-import { intToIp, ipToInt, isIp } from "./net.js";
+import { intToIp, ipToInt, isIp, network } from "./net.js";
 import { api } from "../core.js";
 import { drawTopology } from "./topo.js";
 import { FortiGate } from "./fgt.js";
+import { agentAtLeast } from "./compile.js";
 import { isConfigLine, hostsEntry } from "./netcfg.js";
 
 const TIERS = ["Console", "Fundamentals", "Core PS", "Advanced", "Break-fix", "SecOps", "Capstones"];
@@ -137,7 +142,7 @@ function mount(main, run, opts = {}) {
   const emb = !!opts.embedded;
   const devs = run.consoleDevices();
   const firstFgt = devs.find((d) => d instanceof FortiGate) || devs[0];
-  const ui = { dev: firstFgt.id, buf: {}, hist: {}, hi: {}, unread: new Set(), view: "ticket", sh: {}, cap: {}, trace: {}, pcap: {}, rem: {}, known: new Set(), hub: {} };
+  const ui = { dev: firstFgt.id, buf: {}, hist: {}, hi: {}, unread: new Set(), view: "ticket", sh: {}, cap: {}, trace: {}, pcap: {}, rem: {}, known: new Set(), hub: {}, gui: {} };
   const shOn = (id) => !!(ui.sh[id] && ui.sh[id].on);
   for (const d of devs) { ui.buf[d.id] = []; ui.hist[d.id] = []; }
   // what a real console shows when it opens
@@ -162,6 +167,7 @@ function mount(main, run, opts = {}) {
         <div class="lr-topo" data-pane="net"></div>
         <div class="lr-term" data-pane="term">
           <div class="lr-devtabs" role="tablist"></div>
+          <div class="lr-gui" hidden></div>
           <div class="lr-out" tabindex="0" aria-live="polite"></div>
           <div class="lr-line"><span class="lr-prompt"></span><input class="lr-in" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Console input"></div>
           <div class="lr-keys"><button data-k="Tab">Tab</button><button data-k="?">?</button><button data-k="Up">↑</button><button data-k="Down">↓</button><button data-k="C">Ctrl+C</button><button data-k="end">end</button><button data-k="next">next</button></div>
@@ -180,18 +186,36 @@ function mount(main, run, opts = {}) {
     const liveOn = typeof live !== "undefined" && (live.state === "live" || live.state === "apply");
     $(".lr-devtabs", el).innerHTML = devs.map((d) => `<button role="tab" aria-selected="${d.id === ui.dev}" data-dev="${esc(d.id)}" class="${d.id === ui.dev ? "on" : ""}">${esc(d.id)}${shOn(d.id) ? " $" : ""}${ui.unread.has(d.id) ? ' <i class="dot" aria-label="new output"></i>' : ""}</button>`).join("") +
       `<span class="lr-tools">` + (ui.pcap[ui.dev] && liveOn ? `<button class="lr-shellbtn" data-pcap title="The last diagnose sniffer packet capture on this FortiGate, for Wireshark">Download .pcap</button>` : "") +
-      (run.device(ui.dev) && run.device(ui.dev).kind === "fortiedr" ? `<button class="lr-shellbtn" data-edrgui title="The FortiEDR management console (Event Viewer, Forensics, Inventory, Security Settings)">Console</button>` : "") +
+      (guiDev(run.device(ui.dev)) && !guiOn(ui.dev) ? `<button class="lr-shellbtn" data-gui title="The management console in a browser window: ${run.device(ui.dev).kind === "fortiedr" ? "Event Viewer, Forensics, Inventory, Security Settings" : "Incidents, Analytics, Rules, CMDB"}">Web console</button>` : "") +
       ((run.def.sequences || []).length ? `<button class="lr-shellbtn" data-seqs title="Run an attack sequence against your configuration">Sequences</button>` : "") +
       `<button class="lr-shellbtn" data-attack ${(run.lab.threats || []).length ? "" : "hidden"} title="Send a threat pack's attack traffic at a lab server and see what your IPS does">Attacks</button>` +
       `<button class="lr-shellbtn${ui.traffic && ui.traffic.on ? " on" : ""}" data-traffic ${liveOn ? "" : "hidden"} title="Everyday office traffic on the real lab network: browsing, DNS, file share, mail, voice">Office traffic</button>` +
       `<button class="lr-shellbtn${shOn(ui.dev) ? " on" : ""}" data-shell ${liveOn ? "" : "hidden"} title="A real Linux shell inside this device, on the real lab network">${shOn(ui.dev) ? "Back to the console" : "Linux shell"}</button></span>`;
     $$(".lr-devtabs [data-dev]", el).forEach((b) => (b.onclick = () => selectDev(b.dataset.dev)));
-    const sb = $(".lr-devtabs [data-shell]", el); if (sb) sb.onclick = () => { toggleShell(ui.dev); devTabs(); };
+    const sb = $(".lr-devtabs [data-shell]", el); if (sb) sb.onclick = () => { toggleShell(ui.dev); devTabs(); showGui(); };
     const pb = $(".lr-devtabs [data-pcap]", el); if (pb) pb.onclick = () => downloadPcap(ui.dev);
     const tb = $(".lr-devtabs [data-traffic]", el); if (tb) tb.onclick = () => openTraffic();
     const ab = $(".lr-devtabs [data-attack]", el); if (ab) ab.onclick = () => openAttacks();
     const qb = $(".lr-devtabs [data-seqs]", el); if (qb) qb.onclick = () => openSequences();
-    const eb = $(".lr-devtabs [data-edrgui]", el); if (eb) eb.onclick = () => { const id = ui.dev; openEdrGui({ run, edrId: id, exec: (dev, cmd) => { const o = run.exec(dev, cmd); store(run, k); return o; } }); };
+    const gb = $(".lr-devtabs [data-gui]", el); if (gb) gb.onclick = () => { ui.gui[ui.dev] = true; showGui(); devTabs(); };
+  };
+  // FortiSIEM and FortiEDR open on their web console, docked where the terminal is; the terminal is one click away
+  const guiDev = (d) => !!d && (d.kind === "fortiedr" || d.kind === "fortisiem");
+  const guiOn = (id) => guiDev(run.device(id)) && ui.gui[id] !== false && !shOn(id);
+  const guiEl = $(".lr-gui", el), termEl = $(".lr-term", el);
+  const showGui = () => {
+    const id = ui.dev, on = guiOn(id);
+    termEl.classList.toggle("gui", on);
+    guiEl.hidden = !on;
+    if (!on) { if (ui.guiInst) { ui.guiInst.close(); ui.guiInst = null; } return; }
+    if (ui.guiInst && ui.guiInst.dev === id) return;
+    if (ui.guiInst) ui.guiInst.close();
+    // an action in the console runs its command on the device: shown in the terminal too, recorded like a typed one
+    const exec = (dev, cmd) => { print(dev, run.prompt(dev) + cmd); ui.hist[dev].push(cmd); const o = run.exec(dev, cmd); if (o) print(dev, o); pump(); store(run, k); return o; };
+    const onTerminal = () => { ui.gui[id] = false; showGui(); devTabs(); paint(); inp.focus(); };
+    const d = run.device(id);
+    const inst = d.kind === "fortiedr" ? openEdrGui({ run, edrId: id, exec, mount: guiEl, onTerminal }) : openSiemGui({ run, siemId: id, exec, mount: guiEl, onTerminal });
+    ui.guiInst = { ...inst, dev: id };
   };
   const paint = () => {
     const sh = ui.sh[ui.dev];
@@ -208,7 +232,7 @@ function mount(main, run, opts = {}) {
     if (b.length > 1500) b.splice(0, b.length - 1500);
     if (dev !== ui.dev) { ui.unread.add(dev); devTabs(); }
   };
-  const selectDev = (id) => { if (!ui.buf[id]) return; ui.dev = id; ui.unread.delete(id); devTabs(); paint(); topo(); inp.focus(); };
+  const selectDev = (id) => { if (!ui.buf[id]) return; ui.dev = id; ui.unread.delete(id); devTabs(); showGui(); paint(); topo(); if (!guiOn(id)) inp.focus(); };
   const pump = () => {
     const a = run.drain();
     for (const [dev, lines] of Object.entries(a)) print(dev, lines.join("\n"));
@@ -377,6 +401,7 @@ function mount(main, run, opts = {}) {
       if (Date.now() - (live.conAt || 0) > 1500) { live.conAt = Date.now(); await remPoll(); if (Object.keys(ui.hub).some((x) => ui.hub[x] instanceof ServerSession)) remFast(); }
       await syncTracers();
       await pollWires();
+      await ikeDebugTick();
       await trafficTick();
       await ipsTick();
       await edrTick();
@@ -460,6 +485,28 @@ function mount(main, run, opts = {}) {
   };
   // a FortiGate's nftables reload wipes the trace table: put it back
   const retrace = async () => { for (const [dev, t] of Object.entries(ui.trace)) await realCall({ op: "ns.exec", ns: dev, argv: ["nft", "-f", t.file] }).catch(() => {}); };
+  const saveBytes = (name, bin) => {
+    if (window.FTAndroid && window.FTAndroid.saveFileBase64) { let s = ""; for (let i = 0; i < bin.length; i += 0x8000) s += String.fromCharCode(...bin.subarray(i, i + 0x8000)); window.FTAndroid.saveFileBase64(name, "application/vnd.tcpdump.pcap", btoa(s)); return; }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([bin], { type: "application/vnd.tcpdump.pcap" }));
+    a.download = name; document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  };
+  const stamp = () => new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+  const wirePcap = async (wd) => {
+    const name = `${wd.cap}-${wd.port}-${stamp()}.pcap`;
+    if (wd.shell || (live.state === "live" && real.on)) {
+      try {
+        const r = await realCall({ op: "ns.exec", ns: wd.cap, argv: ["base64", wd.file] });
+        const b64 = (r.stdout || "").replace(/\s+/g, "");
+        if (!b64) { wd.add("[nothing captured yet on this wire]"); return; }
+        saveBytes(name, Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0)));
+      } catch (e) { wd.add(`[FortiTatake OS: couldn't read the capture: ${e.message}]`); }
+      return;
+    }
+    if (!wd.pkts.length) { wd.add("[nothing captured yet on this wire]"); return; }
+    saveBytes(name, buildPcap(wd.pkts));
+  };
   const downloadPcap = async (dev) => {
     try {
       const r = await realCall({ op: "ns.exec", ns: dev, argv: ["base64", `/run/ftk/cap-${dev}.pcap`] });
@@ -686,13 +733,13 @@ function mount(main, run, opts = {}) {
     const n = Object.keys(ui.wires).length;
     const pip = h(`<section class="lr-pip" role="dialog" aria-label="Sniffer on ${esc(w.cap)} ${esc(w.port)}" tabindex="-1" style="right:${16 + n * 28}px;bottom:${16 + n * 28}px">
       <header class="pip-head"><span class="pip-title">${esc(w.cap)} ${esc(w.port)} \u2194 ${esc(w.peer)}</span><span class="pip-state"></span>
-        <button data-a="pause" aria-label="Pause">Pause</button><button data-a="clear" aria-label="Clear">Clear</button><button data-a="close" aria-label="Close">\u2715</button></header>
+        <button data-a="pause" aria-label="Pause">Pause</button><button data-a="clear" aria-label="Clear">Clear</button><button data-a="pcap" title="Download what this wire captured as a .pcap for Wireshark">.pcap</button><button data-a="close" aria-label="Close">\u2715</button></header>
       <div class="pip-cmd">${esc(run.device(w.cap) instanceof FortiGate ? run.prompt(w.cap) : w.cap + " # ")}diagnose sniffer packet ${esc(w.port)} 'none' 4 0 l</div>
       <pre class="pip-out" aria-live="off"></pre>
     </section>`);
     document.body.appendChild(pip);
     const out = $(".pip-out", pip), st = $(".pip-state", pip);
-    const wd = { ...w, pip, lines: [], paused: false, n: 0, s: { intf: w.port, verbose: 4, count: 0, local: true } };
+    const wd = { ...w, pip, lines: [], pkts: [], paused: false, n: 0, s: { intf: w.port, verbose: 4, count: 0, local: true }, file: `/run/ftk/wire-${String(w.port).replace(/[^A-Za-z0-9_.-]/g, "_")}.pcap` };
     ui.wires[key] = wd;
     if (!ui.wireNav) { ui.wireNav = true; window.addEventListener("hashchange", () => { ui.wireNav = false; for (const x of Object.values(ui.wires)) x.close(); }, { once: true }); }
     const render = () => { out.textContent = wd.lines.join("\n"); out.scrollTop = out.scrollHeight; };
@@ -701,11 +748,13 @@ function mount(main, run, opts = {}) {
       pip.remove(); delete ui.wires[key];
       if (run.lab.taps) run.lab.taps.delete(key);
       if (wd.shell) { realCall({ op: "shell.signal", shell: wd.shell }).catch(() => {}); realCall({ op: "shell.close", shell: wd.shell }).catch(() => {}); }
+      if (wd.tick) clearInterval(wd.tick);
     };
     wd.close = close;
     $$(".pip-head [data-a]", pip).forEach((b) => (b.onclick = () => {
       if (b.dataset.a === "close") close();
-      else if (b.dataset.a === "clear") { wd.lines = []; render(); }
+      else if (b.dataset.a === "clear") { wd.lines = []; wd.pkts = []; render(); }
+      else if (b.dataset.a === "pcap") wirePcap(wd);
       else { wd.paused = !wd.paused; b.textContent = wd.paused ? "Resume" : "Pause"; }
     }));
     pip.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
@@ -717,16 +766,38 @@ function mount(main, run, opts = {}) {
           const r = await realCall({ op: "shell.open", ns: w.cap });
           if (!ui.wires[key]) { realCall({ op: "shell.close", shell: r.shell }).catch(() => {}); return; }
           wd.shell = r.shell; wd.next = 0; wd.partial = "";
-          await realCall({ op: "shell.write", shell: r.shell, data: `tcpdump -Z root -l -n -S -tt -i any 2>/dev/null; exit\n` });
+          // one tcpdump writes this wire's .pcap, the other prints for the window
+          await realCall({ op: "shell.write", shell: r.shell, data: `mkdir -p /run/ftk; tcpdump -Z root -i ${w.port} -U -w ${wd.file} 2>/dev/null & P=$!; tcpdump -Z root -l -n -S -tt -i any 2>/dev/null; kill $P; exit\n` });
         } catch (e) { wd.add(`[FortiTatake OS: ${e.message}]`); }
       })();
     } else {
       st.textContent = "simulator";
       run.lab.taps = run.lab.taps || new Map();
-      run.lab.taps.set(key, { seg: w.seg, cap: w.cap, hub: w.hub, push: (e) => wd.add(`${localStamp(Date.now())} ${w.port} ${e.dir} ${e.text}`) });
+      run.lab.taps.set(key, { seg: w.seg, cap: w.cap, hub: w.hub, push: (e) => { if (!wd.paused && e.pkt) { wd.pkts.push({ t: Date.now(), pkt: e.pkt }); if (wd.pkts.length > 5000) wd.pkts.shift(); } wd.add(`${localStamp(Date.now())} ${w.port} ${e.dir} ${e.text}`); } });
+      // IKE retries, DPD and renegotiations keep showing while the wire is open
+      wd.tick = setInterval(() => { if (!ui.wires[key]) return; try { run.lab.ikeTick(); } catch (e) { /* keep the window */ } }, 3000);
+      setTimeout(() => { try { run.lab.ikeTick(); } catch (e) { /* ignore */ } }, 50);
     }
     wd.add(`Using Original Sniffing Mode\ninterfaces=[${w.port}]\nfilters=[none]`);
     pip.focus();
+  };
+  // the IKE debug on the real network: charon's log, followed while diagnose debug application ike is on
+  ui.ikePos = ui.ikePos || {};
+  const ikeDebugTick = async () => {
+    const c = real.net && real.net.c;
+    for (const d of devs) {
+      if (!(d instanceof FortiGate) || d.kind !== "fortigate") continue;
+      const on = d.dbg && d.dbg.ike && d.dbg.enabled && c && c.ike && c.ike[d.id];
+      if (!on) { delete ui.ikePos[d.id]; continue; }
+      const r = await realCall({ op: "ipsec.log", ns: d.id, since: ui.ikePos[d.id] ?? -1 }).catch(() => null);
+      if (!r) continue;
+      const first = ui.ikePos[d.id] === undefined;
+      ui.ikePos[d.id] = r.next;
+      if (first) continue;
+      const names = Object.fromEntries(d.entries("vpn ipsec phase1-interface").map((p) => [cname(p.key), p.key]));
+      const lines = (r.lines || []).map((l) => ikeLogLine(l, names)).filter(Boolean);
+      if (lines.length) { print(d.id, lines.join("\n")); if (d.id === ui.dev) paint(); }
+    }
   };
   const pollWires = async () => {
     for (const wd of Object.values(ui.wires)) {
@@ -893,6 +964,14 @@ function mount(main, run, opts = {}) {
     }
   };
 
+  // what to try next after a run: the earliest step to stop, or the next layer behind the control that worked
+  const seqCoach = (seq, r) => {
+    const ctl = (st) => (st.controls || []).join("; ");
+    if (r.complete) { const st = seq.steps[0]; return `Next: the earliest chance is step 1, "${st.title}". It can be stopped by: ${ctl(st)}. Change one thing and run it again.`; }
+    const i = seq.steps.findIndex((x) => x.id === r.stoppedAt);
+    const nx = seq.steps[i + 1];
+    return nx ? `Next: if that control ever fails, step ${i + 2} "${nx.title}" is the next chance: ${ctl(nx)}.` : "That was the last step: the attack is contained either way.";
+  };
   // ----- attack sequences: the simulator decides on the lab model; live runs do each step for real -----
   const seqHistory = (r, live) => {
     try {
@@ -1007,6 +1086,7 @@ function mount(main, run, opts = {}) {
         }
         r.complete = !r.stoppedAt;
         say(r.complete ? "\u26a0 The attack got all the way through." : `Stopped at step ${r.steps.length}.`);
+        say(seqCoach(seq, r));
         run.log.push({ dev: "@sequence", line: id });
         seqHistory(r, true);
       } else {
@@ -1014,6 +1094,7 @@ function mount(main, run, opts = {}) {
         const outp = run.exec("@sequence", id);
         say(outp.split("\n").slice(1).join("\n"));
         const last = run.lab._lastSeq;
+        if (last && last.id === id) say(seqCoach(seq, last));
         seqHistory(last || { id, steps: [], complete: /all the way/.test(outp) }, false);
         pump();
       }
@@ -1207,7 +1288,42 @@ function mount(main, run, opts = {}) {
   // PCs, servers and ISP routers: troubleshooting commands answered from the real network
   const realDevCmd = (dev, line) => {
     const d = run.device(dev);
-    if (live.state !== "live" || !d || !["host", "server", "router"].includes(d.kind) || !line.trim() || /^(cls|clear)$/i.test(line.trim())) return false;
+    // a login or a renew typed while a change is still being applied waits for it (catchUp) instead of falling back
+    const waits = live.state === "apply" && /^(login\s|ipconfig\s+\/renew)/i.test(line.trim());
+    if ((live.state !== "live" && !waits) || !d || !["host", "server", "router"].includes(d.kind) || !line.trim() || /^(cls|clear)$/i.test(line.trim())) return false;
+    // the FortiGate's authentication page and DHCP, for real (agent 0.17+): an HTTP login and a DORA from this PC
+    const lg = /^login\s+(\S+)\s+(\S+)/i.exec(line.trim());
+    const rn = /^ipconfig\s+\/renew\b/i.test(line.trim());
+    if ((lg || rn) && d.kind !== "router" && agentAtLeast(run.lab, "0.17")) {
+      print(dev, run.prompt(dev) + line);
+      ui.hist[dev].push(line); ui.hi[dev] = ui.hist[dev].length;
+      paint();
+      (async () => {
+        let note = "";
+        await catchUp();
+        if (lg) {
+          const portal = (d.authPending && d.authPending.portal) || portalFor(run.lab, dev);
+          let r = null;
+          if (portal) { try { r = await realCall({ op: "auth.login", ns: dev, server: intToIp(portal), port: 1000, user: lg[1], pass: lg[2] }, 15000); } catch (e) { note = `\n[real network: couldn't reach the portal: ${e.message}]`; } }
+          const simOut = run.exec(dev, line);
+          run.drain();
+          if (r) note = `\n[real network: ${(r.steps || []).join("; ")}${r.authed ? "; this PC's address is in the FortiGate's identity sets now" : r.error ? `; ${r.error}` : "; the FortiGate refused the credentials"}]`;
+          print(dev, (simOut || "") + note);
+        } else {
+          const simOut = run.exec(dev, line);
+          run.drain();
+          await catchUp();
+          const want = d.lease ? intToIp(d.lease.prefix.ip) : "";
+          try {
+            const r = await realCall({ op: "dhcp.client", ns: dev, intf: d.port || "eth0", request: want }, 20000);
+            note = r.got ? `\n[real network: DHCP Discover, Offer, Request, Ack with ${r.server || "the FortiGate"}: lease of ${r.address || want}]` : `\n[real network: no DHCP answer on the wire${r.output ? ` (${r.output.split("\n").pop()})` : ""}]`;
+          } catch (e) { note = `\n[real network: the DHCP exchange couldn't run: ${e.message}]`; }
+          print(dev, (simOut || "") + note);
+        }
+        if (dev === ui.dev) paint(); else { ui.unread.add(dev); devTabs(); }
+      })();
+      return true;
+    }
     if (PRERESOLVE.test(line.trim()) && d.kind !== "router") {
       print(dev, run.prompt(dev) + line);
       ui.hist[dev].push(line); ui.hi[dev] = ui.hist[dev].length;
@@ -1286,6 +1402,35 @@ function mount(main, run, opts = {}) {
       })();
       return true;
     }
+    // IPsec on the real network: what strongSwan holds in this FortiGate's namespace, in FortiOS's words
+    const vpn = /^\s*(?:get\s+vpn\s+ipsec\s+tunnel\s+(summary|details|name\s+(\S+))|diag(?:n|no|nos|nose)?\s+vpn\s+(ike\s+gateway\s+list|tunnel\s+list|ike\s+gateway\s+(?:clear|flush)(?:\s+(?:name\s+)?(\S+))?|tunnel\s+(?:up|reset|flush)(?:\s+(\S+))?))\s*$/i.exec(line);
+    if (vpn && real.net && real.net.c && real.net.c.ike && real.net.c.ike[dev]) {
+      print(dev, run.prompt(dev) + line);
+      run.exec(dev, line);
+      run.drain();
+      ui.hist[dev].push(line); ui.hi[dev] = ui.hist[dev].length;
+      paint();
+      const pre = (p) => `${intToIp(network(p))}/${p.len}`;
+      const views = fg.entries("vpn ipsec phase1-interface").filter((p) => fg.one("vpn ipsec phase1-interface", p, "type") !== "dynamic").map((p) => fgView(run.lab, fg, p))
+        .map((v) => ({ name: v.name, conn: cname(v.name), ver: v.ver, local: intToIp(v.local || 0), remoteGw: intToIp(v.remoteGw), wan: v.wan, p2: v.p2s.map((x) => ({ name: x.name, conn: cname(x.name), src: pre(x.src), dst: pre(x.dst) })) }));
+      const only = vpn[2] || vpn[4] || vpn[5];
+      const vs = only ? views.filter((v) => v.name === only) : views;
+      (async () => {
+        try {
+          if (/clear|flush|up|reset/i.test(vpn[3] || "") && !/list/i.test(vpn[3] || "")) {
+            for (const v of vs) await realCall({ op: "ipsec.reset", ns: dev, conn: v.conn }).catch(() => {});
+          } else {
+            const r = await realCall({ op: "ipsec.show", ns: dev });
+            const sas = parseSas(r.raw || "");
+            const kind = vpn[1] ? (/^summary/i.test(vpn[1]) ? "summary" : "details") : /gateway/i.test(vpn[3]) ? "gw" : "tun";
+            print(dev, kind === "summary" ? realSummary(vs, sas) : kind === "gw" ? realGateways(vs, sas, (v) => v.wan) : realTunnels(vs, sas));
+            print(dev, `(real network: the SAs strongSwan holds on ${dev}${r.running === false ? "; charon isn't running" : ""})`);
+          }
+        } catch (e) { print(dev, `[FortiTatake OS: ${e.message}]`); }
+        paint();
+      })();
+      return true;
+    }
     if (!sn && !pg) return false;
     if (ui.cap[dev]) { print(dev, run.prompt(dev) + line); print(dev, "A capture or ping is still running here: press Ctrl+C first."); paint(); return true; }
     print(dev, run.prompt(dev) + line);
@@ -1347,7 +1492,8 @@ function mount(main, run, opts = {}) {
     } else res = run.check();
     const p = run.current;
     let note = "";
-    if (run.passed.has(p.id) && !was.has(p.id)) {
+    if (run.passed.has(p.id) && !was.has(p.id) && def.kind === "range") note = `<div class="verdict ok">Mission complete. Run the sequences again with one of your controls removed: what catches the attack next?</div>`;
+    else if (run.passed.has(p.id) && !was.has(p.id)) {
       const hints = run.hints[p.id] || 0, revealed = !!run.revealed[p.id];
       record("lab_part", { lab: def.id, part: p.id, hints, revealed, ...(emb ? { sortie: true, exam: !!opts.exam, ms: run.elapsed } : {}) });
       // the part becomes a review item: revealed = Again, hints = Hard, clean = Good
@@ -1374,7 +1520,7 @@ function mount(main, run, opts = {}) {
   $("[data-reset]", el).onclick = () => { if (confirm("Reset this lab to its starting state? Your configuration and progress in it are lost.")) { if (emb) opts.reset(); else { forget(def.id); labView(main, def.id); } } };
   const lv = $("[data-leave]", el); if (lv) lv.onclick = () => opts.finish(null);
 
-  devTabs(); paint(); topo(); renderSide();
+  devTabs(); showGui(); paint(); topo(); renderSide();
 }
 
 function solutionHtml(p) {

@@ -1,9 +1,10 @@
 // Real-network checks: the lab compiled onto FortiTatake OS, probes sent by the Linux kernel.
 // The simulator still tells the story (which policy, which NAT); the kernel decides pass or fail.
 // When the two disagree, the result says so, so simulator bugs show up instead of hiding.
-import { compile, unsupported } from "./compile.js";
+import { compile, unsupported, agentAtLeast } from "./compile.js";
 import { probeCheck, parseFrom, runChecks, checkOne } from "./grader.js";
 import { ipToInt, intToIp } from "./net.js";
+import { FortiGate } from "./fgt.js";
 
 export class RealNet {
   // call(req, timeoutMs) sends one request to the agent and resolves with its reply
@@ -29,14 +30,16 @@ export class RealNet {
   }
 
   async applyNow(lab) {
+    if (this.agentVer === undefined) { const h = await this.call({ op: "hello" }, 5000).catch(() => ({})); this.agentVer = h.ver || "0"; this.agentIke = h.ike !== false; }
+    lab.agentVer = this.agentVer;
+    lab.agentIke = this.agentIke;
     const why = unsupported(lab);
+    // a third-party IPsec peer only exists on the kernel when strongSwan runs it
+    if ([...lab.devices.values()].some((d) => d.kind === "router" && d.spec && (d.spec.ipsec || []).length) && !(agentAtLeast(lab, "0.16") && lab.agentIke)) why.push("a third-party IPsec peer (this FortiTatake OS image has no strongSwan: rebuild it on the OS screen)");
     if (why.length) throw Object.assign(new Error(`stays on the simulator: ${why.join(", ")}`), { unsupported: true });
     const k = this.stateKey(lab);
     if (k === this.key && this.c) return this.c;
     const t = Date.now();
-    if (this.agentVer === undefined) { const h = await this.call({ op: "hello" }, 5000).catch(() => ({})); this.agentVer = h.ver || "0"; this.agentIke = h.ike !== false; }
-    lab.agentVer = this.agentVer;
-    lab.agentIke = this.agentIke;
     const c = compile(lab);
     const prev = this.c;
     const topoSame = prev && JSON.stringify(prev.topo) === JSON.stringify(c.topo);
@@ -79,11 +82,44 @@ export class RealNet {
       }
       if (Object.keys(c.ike || {}).length) this.ikePending = Date.now();
     }
+    // firewall authentication (agent 0.17+): the portal on port 1000, and who is logged in already (a reload empties the sets)
+    for (const ns of new Set([...Object.keys(c.auth || {}), ...(topoSame && prev.auth ? Object.keys(prev.auth) : [])])) {
+      const a = (c.auth || {})[ns], old = topoSame && prev.auth ? prev.auth[ns] : null;
+      if (!a) { await this.call({ op: "auth.serve", ns, creds: [] }, 8000).catch(() => {}); continue; }
+      if (!old || JSON.stringify(old.serve) !== JSON.stringify(a.serve)) { try { await this.call({ op: "auth.serve", ns, ...a.serve }, 8000); this.authErr = null; } catch (e) { this.authErr = `${ns}: ${e.message}`; } }
+      const ips = (n) => JSON.stringify(Object.entries((n && n.now) || {}).map(([k, v]) => [k, v.map((x) => x.split(" ")[0])]));
+      if (!this.authHold && (this.nftReloaded.includes(ns) || !old || ips(old) !== ips(a))) await this.authRestore(ns, a.now);
+    }
+    // DHCP servers (agent 0.17+): config system dhcp server answers a real DORA
+    for (const ns of new Set([...Object.keys(c.dhcp || {}), ...(topoSame && prev.dhcp ? Object.keys(prev.dhcp) : [])])) {
+      const pools = (c.dhcp || {})[ns] || [];
+      if (topoSame && prev.dhcp && JSON.stringify(prev.dhcp[ns] || []) === JSON.stringify(pools)) continue;
+      try { const r = await this.call({ op: "dhcp.serve", ns, pools }, 8000); this.dhcpErr = (r.failed || []).length ? `${ns}: ${r.failed.join(", ")}` : null; } catch (e) { this.dhcpErr = `${ns}: ${e.message}`; }
+    }
     this.c = c;
     this.key = k;
     this.applyMs = Date.now() - t;
     this.lastFull = !topoSame;
     return c;
+  }
+
+  // put the simulator's logged-in users back in a FortiGate's identity sets (after a reload, or a check's clean slate)
+  async authRestore(ns, now) {
+    // (one nft per set: FortiTatake OS has no /dev/stdin for nft -f -)
+    for (const [set, els] of Object.entries(now || {})) if (els.length) await this.call({ op: "ns.exec", ns, argv: ["nft", "add", "element", "ip", "ftk", set, `{ ${els.join(", ")} }`] }, 8000).catch(() => {});
+  }
+  // empty every identity set: nobody is logged in on the real network
+  async authFlush() {
+    for (const [ns, a] of Object.entries((this.c && this.c.auth) || {})) {
+      const names = [...new Set([...Object.keys(a.now || {}), "ag_any", ...[...String(this.c.nft[ns] || "").matchAll(/ set (ap\d+) \{/g)].map((m) => m[1])])];
+      for (const n of names) await this.call({ op: "ns.exec", ns, argv: ["nft", "flush", "set", "ip", "ftk", n] }, 8000).catch(() => {});
+      await this.authRestore(ns, a.fixed);
+      await this.call({ op: "ns.exec", ns, argv: ["conntrack", "-F"] }, 5000).catch(() => {});
+    }
+  }
+  // log a lab PC in through the FortiGate's portal for real: an HTTP GET and POST from its namespace
+  async authLogin(lab, hostId, portal, user, pass) {
+    return this.call({ op: "auth.login", ns: hostId, server: intToIp(portal), port: 1000, user, pass }, 15000);
   }
 
   // one probe from a device; returns {pass, error, reached, seenSrc, seenDst}
@@ -169,10 +205,11 @@ const sentence = (r) => ({
 }[r.error] || r.error || "it failed");
 
 // A probe check on the real network; the simulator's result is used for the explanation.
-export async function realProbeCheck(lab, real, pr) {
-  const sim = probeCheck(lab, pr);
+export async function realProbeCheck(lab, real, pr, simIn) {
+  const sim = simIn || probeCheck(lab, pr);
   const { id, src } = parseFrom(lab, pr.from);
-  if (src !== undefined || pr.as || pr.at || pr.fresh || pr.on) return { ...sim, engine: "sim" }; // not compiled yet
+  if (src !== undefined || pr.at || pr.on) return { ...sim, engine: "sim" }; // not compiled yet
+  if (pr.as || pr.fresh) return authProbe(lab, real, pr, sim, id);
   let dst = pr.to;
   if (String(dst).startsWith("@")) { const d = lab.dev(dst.slice(1)); dst = d && d.ip ? d.ip() : null; }
   else if (!/^\d+\.\d+\.\d+\.\d+$/.test(dst)) { const r = lab.resolve(id, dst); dst = r.ip || null; }
@@ -206,6 +243,46 @@ export async function realProbeCheck(lab, real, pr) {
   if (sim.pass !== pass) { out.disagree = true; out.simDetail = sim.detail; }
   else if (!pass && sim.detail) out.detail += ` ${sim.detail.replace(/^.*? (fails|is blocked|still gets through)[^.]*\.\s*/, "")}`.trimEnd();
   return out;
+}
+
+// Where a PC's portal is: the address of the FortiGate interface it arrives on (what FortiOS redirects
+// to), found by walking the probe's own packet, or a web request, with nobody logged in; else its gateway.
+export function portalFor(lab, id, pr = {}) {
+  const fgs = [...lab.devices.values()].filter((d) => d instanceof FortiGate);
+  const saved = fgs.map((f) => [f, f.authList]);
+  const h = lab.dev(id);
+  let dst = pr.to ? (/^\d+\.\d+\.\d+\.\d+$/.test(pr.to) ? ipToInt(pr.to) : (lab.resolve(id, pr.to) || {}).ip) : null;
+  const tries = [dst ? { dst, proto: pr.proto === "udp" ? 17 : pr.proto === "icmp" ? 1 : 6, dport: pr.port || 80 } : null, { dst: ipToInt("142.250.78.4"), proto: 6, dport: 80 }].filter(Boolean);
+  lab.quiet = (lab.quiet || 0) + 1;
+  try {
+    for (const f of fgs) f.authList = [];
+    for (const t of tries) { const p = lab.probe(id, t); if (p && p.drop && p.drop.auth && p.drop.auth.portal) return p.drop.auth.portal; }
+  } finally { lab.quiet--; for (const [f, a] of saved) f.authList = a; }
+  return (h && h.gateway && h.gateway()) || 0;
+}
+
+// A probe that needs a clean login state (`fresh`) or a portal login first (`as: [user, pass]`): on the
+// real network the identity sets are emptied, the PC logs in over HTTP to the FortiGate's port 1000, the
+// probe runs, then the simulator's own logins go back in.
+async function authProbe(lab, real, pr, sim, id) {
+  const c = await real.apply(lab);
+  if (!agentAtLeast(lab, "0.17") || !Object.keys(c.auth || {}).length) return { ...sim, engine: "sim" };
+  const fgs = [...lab.devices.values()].filter((d) => d instanceof FortiGate);
+  real.authHold = true; // a recompile during the check must not log the simulator's users back in
+  await real.authFlush();
+  try {
+    if (pr.as) {
+      const portal = portalFor(lab, id, pr);
+      if (!portal) return { ...sim, engine: "sim" };
+      const r = await real.authLogin(lab, id, portal, pr.as[0], pr.as[1]);
+      if (!r.authed && (pr.expect || "ok") !== "fail") return { pass: false, detail: `${pr.as[0]} can't log in from ${id} on the real network: ${(r.steps || []).slice(-1)[0] || r.error || "the portal refused it"}.`, engine: "linux", sim: sim.pass, ...(sim.pass ? { disagree: true, simDetail: sim.detail } : {}) };
+    }
+    return await realProbeCheck(lab, real, { ...pr, as: undefined, fresh: undefined }, sim);
+  } finally {
+    real.authHold = false;
+    await real.authFlush();
+    for (const [ns, a] of Object.entries((real.c || c).auth || {})) await real.authRestore(ns, a.now);
+  }
 }
 
 // Same as runChecks, with probe checks on the real network.

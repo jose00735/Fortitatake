@@ -10,14 +10,222 @@ par: 0
 skills: [attack sequences, FortiGate IPS and feeds, FortiEDR, FortiSIEM]
 brief: |
   A free-play copy of the Andes network: HQ LAN (HQ-PC, FIN-PC, CONTRACTOR-LT), the server segment (DC-01, ERP-SRV,
-  APP-01, FortiSIEM, FortiEDR) and the Internet. Nothing is graded. Configure the FortiGate, FortiEDR and FortiSIEM
-  however you like, then press **Sequences** and run an attack against your configuration. Each run shows where the
-  attack stopped and which control stopped it, or that it got all the way through.
+  APP-01, FortiSIEM, FortiEDR) and the Internet. Nothing here counts toward your progress.
+
+  **How to play.** Press **Sequences**, pick one and **Run** it. Each run is an attacker going step by step; it ends at
+  the first step one of your controls stopped and names that control, or it gets all the way through. Under the
+  sequence list you see, for every step, which kinds of control can stop it. Change one thing, run it again, read what
+  moved. That loop is the whole game.
+
+  The missions below walk you through the loop once per sequence, from the most guided to the least. **Check** tells
+  you how a mission's goals stand; hints and the solution are there if you get stuck. Skip to **Free play** whenever
+  you like.
+
+  Where to look while you play:
+  - **FGT-BOG**: `show firewall policy`, `diagnose debug flow` and the traffic log (`execute log display`) show what
+    the FortiGate let through.
+  - **FEDR-01** opens on its console: the Event Viewer shows what the collectors saw, even in Simulation mode.
+  - **FSIEM-01** opens on its console: Incidents, Analytics and Rules.
 topology: {use: andes-range}
 sequences: [S1, S2, S3, S4]
 parts:
-  - id: free
-    title: Free play
+  - id: tour
+    title: "Mission 0 · Watch one attack go through"
+    brief: |
+      Before you defend anything, watch **S4** (SSH brute force on APP-01, a miner, persistence) run against the network
+      as it is. Read each step's line: what it did, and who saw it.
     tasks:
-      - "Harden the environment, then run sequences. Run them again after each change."
+      - "Press **Sequences**, pick S4, press **Run**."
+      - "Open **FEDR-01**: the Event Viewer lists what the collector on APP-01 reported during the run."
+      - "On FGT-BOG, `show firewall policy 30`: which services does the HQ LAN get to APP-01?"
+    checks:
+      - text: "How far did S4 get on the untouched network?"
+        answer: {accept: ["~all|end|through|complete|5|every|whole|nothing stop"], hint: "Read the last line of the run.", why: "Nothing stopped it: SSH is open from the whole HQ LAN, servers may reach anything on the Internet, and FortiEDR is in Simulation mode, so it only records."}
+      - text: "Why did FortiEDR see steps but stop none of them?"
+        answer: {accept: ["~simulation|detect only|not prevention|prevention off|mode"], hint: "Security Settings on FEDR-01.", why: "Every FortiEDR policy starts in Simulation: it raises the event and lets the process run. Prevention is what blocks."}
+    hints:
+      - "The sequence list under the dropdown shows each step with the controls that could stop it."
+      - "On FEDR-01, **Security Settings** shows each policy's mode."
+    explain: |
+      A run that gets all the way through is the baseline. From here on, every change you make should move the stopping
+      point earlier, and you should be able to say which control moved it.
+  - id: s4
+    title: "Mission 1 · S4: close the door, then the window"
+    brief: |
+      S4 starts with password guessing on APP-01's SSH from CONTRACTOR-LT, a laptop on the HQ LAN. Nobody on the HQ LAN
+      needs SSH to APP-01 except the IT admin workstation, HQ-PC (10.20.10.50). Contractors use the portal on TCP 8080.
+
+      Then assume the brute force works anyway (a leaked key, an admin who reuses passwords). The next steps download a
+      miner over HTTP and talk to a mining pool on TCP 3333. Servers don't browse the web: they need DNS, HTTPS for
+      updates and NTP.
+    tasks:
+      - "Make S4 die at its first step: SSH to APP-01 only from HQ-PC, the portal (APP-8080) still open to the HQ LAN."
+      - "Make S4 die again if it starts at the download: the server segment's Internet policy (31) allows only what servers need."
+      - "Add one host control for what a network can't see: the cron job and the miner run on APP-01 itself."
+      - "Run S4 after each change and watch the stopping point move."
+    checks:
+      - text: "S4 dies at the SSH brute force"
+        sequence: {id: S4, expect: stopped, by_step: brute}
+      - text: "The HQ LAN still reaches the portal on APP-01"
+        probe: {from: CONTRACTOR-LT, to: 10.20.40.30, proto: tcp, port: 8080}
+      - text: "HQ-PC can still administer APP-01 over SSH"
+        probe: {from: HQ-PC, to: 10.20.40.30, proto: tcp, port: 22}
+      - text: "If the brute force succeeds, the download dies at the FortiGate"
+        sequence: {id: S4, from_step: download, expect: stopped, by_step: download, by: network}
+      - text: "If the miner gets onto APP-01, FortiEDR stops the persistence"
+        sequence: {id: S4, from_step: cron, expect: stopped, by_step: cron, by: FortiEDR}
+    hints:
+      - "Two policies instead of one: policy 30 keeps APP-8080 for HQ-LAN; a new policy allows SSH from an address for 10.20.10.50 only. Order doesn't matter here because the services don't overlap."
+      - "`config firewall address` / `edit IT-ADMIN-PC` / `set subnet 10.20.10.50 255.255.255.255`; then in `config firewall policy`: `edit 30` / `set service APP-8080`, and a new `edit 34` with srcaddr IT-ADMIN-PC, dstaddr APP-01, service SSH."
+      - "`edit 31` / `set service DNS HTTPS NTP`. On FEDR-01: **Security Settings**, Execution Prevention to Prevention (or `policy \"Execution Prevention\" prevention`)."
+    solution:
+      FGT-BOG: |
+        config firewall address
+        edit IT-ADMIN-PC
+        set subnet 10.20.10.50 255.255.255.255
+        next
+        end
+        config firewall policy
+        edit 30
+        set service APP-8080
+        next
+        edit 34
+        set name "Admin-SSH-to-APP"
+        set srcintf port2
+        set dstintf port4
+        set srcaddr IT-ADMIN-PC
+        set dstaddr APP-01
+        set action accept
+        set schedule always
+        set service SSH
+        next
+        edit 31
+        set service DNS HTTPS NTP
+        next
+        end
+      FEDR-01: |
+        policy "Execution Prevention" prevention
+    explain: |
+      Three controls, three layers: who may reach the service (the policy on the way in), what a server may reach (the
+      policy on the way out) and what may run on the host (FortiEDR). Each one alone would have stopped S4; together a
+      failure in one is caught by the next. Note that the egress change also stopped the pool connection: servers that
+      only speak DNS, HTTPS and NTP can't mine to TCP 3333.
+  - id: s1
+    title: "Mission 2 · S1: the phishing click"
+    brief: |
+      S1 starts with a user on FIN-PC clicking a link in a fake invoice email. You can't patch people, but the link's
+      host is on a public phishing feed, and FortiGate can pull a feed as an address object
+      (`config system external-resource`, type address) and deny it like any address. The same goes for malware
+      download hosts.
+
+      On the host, the document starting PowerShell is the classic sign of a malicious macro.
+    tasks:
+      - "Make S1 die when FIN-PC opens the link: a feed of phishing hosts, denied for the HQ LAN above the HQ-Internet policy (1)."
+      - "Make S1 die again if it starts at the macro: something on FIN-PC that stops Word from starting PowerShell."
+      - "Then look at FEDR-01's Event Viewer: what does the blocked event look like next to the simulated ones from Mission 0?"
+    checks:
+      - text: "S1 dies when the link is opened"
+        sequence: {id: S1, expect: stopped, by_step: lure, by: network}
+      - text: "Users still browse the rest of the Internet"
+        probe: {from: FIN-PC, to: www.google.com, proto: tcp, port: 443}
+      - text: "If the macro runs, FortiEDR stops PowerShell"
+        sequence: {id: S1, from_step: macro, expect: stopped, by_step: macro, by: FortiEDR}
+    hints:
+      - "`config system external-resource` / `edit PHISH-FEED` / `set type address` / `set resource \"https://openphish.com/feed.txt\"`."
+      - "A deny policy from port2 to port1, srcaddr HQ-LAN, dstaddr PHISH-FEED, service ALL, then `move 35 before 1`: the first matching policy wins."
+      - "If you did Mission 1, Execution Prevention is already on; otherwise turn it on in FEDR-01's Security Settings."
+    solution:
+      FGT-BOG: |
+        config system external-resource
+        edit PHISH-FEED
+        set type address
+        set resource "https://openphish.com/feed.txt"
+        next
+        end
+        config firewall policy
+        edit 35
+        set name "Block-Phish"
+        set srcintf port2
+        set dstintf port1
+        set srcaddr HQ-LAN
+        set dstaddr PHISH-FEED
+        set action deny
+        set schedule always
+        set service ALL
+        set logtraffic all
+        next
+        move 35 before 1
+        end
+      FEDR-01: |
+        policy "Execution Prevention" prevention
+    explain: |
+      A feed-driven deny policy protects every user, with or without an endpoint agent, and keeps itself current as the
+      feed changes. Its weakness is the link that isn't on any feed yet; that is why the host control behind it matters.
+      Policy order is the usual trap: a deny below an "allow all" never matches.
+  - id: s2s3
+    title: "Mission 3 · S2 and S3 on your own"
+    brief: |
+      Less guidance now. **S2** exploits Log4Shell in APP-01's Java portal from the HQ LAN, then calls home, dumps LSASS
+      on the domain controller and exfiltrates. **S3** sprays passwords at something on FGT-BOG's WAN, then works
+      hands-on from HQ-PC and encrypts files.
+
+      Run both, read the first step of each, and decide what a customer would actually keep in production. The portal
+      must stay reachable: it's how contractors work.
+    tasks:
+      - "Make S2 die at the exploit without closing the portal."
+      - "Make S3 die at the spray. What on port1 answers on TCP 10443?"
+      - "Pick one later step of each and stop it too, with a different kind of control."
+    checks:
+      - text: "S2 dies at the exploit, stopped by the IPS"
+        sequence: {id: S2, expect: stopped, by_step: exploit, by: IPS}
+      - text: "S3 dies at the spray"
+        sequence: {id: S3, expect: stopped, by_step: spray}
+      - text: "Contractors still reach the portal"
+        probe: {from: CONTRACTOR-LT, to: 10.20.40.30, proto: tcp, port: 8080}
+      - text: "If the spray works, the encryption is stopped on the host"
+        sequence: {id: S3, from_step: shadows, expect: stopped, by_step: shadows, by: FortiEDR}
+    hints:
+      - "The exploit is inside an allowed connection, so only inspection sees it: an IPS sensor on policy 30."
+      - "10443 is the FortiGate's own admin GUI (`show system global`, admin-sport), open on the WAN by `allowaccess https` on port1."
+      - "`config ips sensor` / `edit APP-IPS` / `config entries` / `edit 1` / `set location server` / `set severity critical high` / `set action block`; on policy 30 `set utm-status enable` and `set ips-sensor APP-IPS`. On FEDR-01, Ransomware Prevention to Prevention."
+    solution:
+      FGT-BOG: |
+        config system interface
+        edit port1
+        set allowaccess ping
+        next
+        end
+        config ips sensor
+        edit APP-IPS
+        config entries
+        edit 1
+        set location server
+        set severity critical high
+        set action block
+        next
+        end
+        next
+        end
+        config firewall policy
+        edit 30
+        set utm-status enable
+        set ips-sensor APP-IPS
+        next
+        end
+      FEDR-01: |
+        policy "Ransomware Prevention" prevention
+    explain: |
+      Both first steps were exposures rather than clever attacks: a vulnerable app reachable with no inspection, an admin
+      page on the Internet. Close the exposure first, then add the controls that catch what gets through. The graded
+      version of this mission is the capstone K6.03.
+  - id: free
+    title: "Free play"
+    brief: |
+      No goals. Some ideas:
+      - Stop every sequence **twice**: run each one again with your first control removed and see what catches it.
+      - Turn on syslog from FGT-BOG and FEDR-01 to FSIEM-01 and write a rule that would have paged someone during S3.
+      - Isolate HQ-PC from FEDR-01's Inventory while S3 runs, and compare where it stops.
+      - Break something on purpose (a policy order, a feed URL) and see which run tells you first.
+    tasks:
+      - "Harden, run, read, repeat."
     checks: []

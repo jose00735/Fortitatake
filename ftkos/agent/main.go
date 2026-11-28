@@ -23,7 +23,7 @@ import (
 	"time"
 )
 
-const agentVersion = "0.16.0"
+const agentVersion = "0.17.0"
 
 var started = time.Now()
 
@@ -31,7 +31,7 @@ var opLock sync.RWMutex
 
 var mutating = map[string]bool{
 	"topo.apply": true, "topo.clear": true, "ns.nft": true, "ns.link": true,
-	"service.start": true, "service.stop": true, "bench": true, "listen.start": true, "ips.load": true, "frr.apply": true, "ipsec.apply": true,
+	"service.start": true, "service.stop": true, "bench": true, "listen.start": true, "ips.load": true, "frr.apply": true, "ipsec.apply": true, "ipsec.reset": true, "dhcp.serve": true, "auth.serve": true,
 }
 
 type req map[string]any
@@ -217,6 +217,18 @@ func dispatch(r req) (map[string]any, error) {
 		return ipsecApply(r)
 	case "ipsec.show":
 		return ipsecShow(r)
+	case "ipsec.log":
+		return ipsecLog(r)
+	case "dhcp.serve":
+		return dhcpServe(r)
+	case "dhcp.client":
+		return dhcpClient(r)
+	case "auth.serve":
+		return authServe(r)
+	case "auth.login":
+		return authLogin(r)
+	case "ipsec.reset":
+		return ipsecReset(r)
 	case "edr.start":
 		return edrStart(r)
 	case "edr.emit":

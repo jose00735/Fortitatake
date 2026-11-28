@@ -577,6 +577,51 @@ button.danger { color: var(--bad); border-color: var(--bad); }
 .edr-pol b { flex: 1; } .edr-seg { display: inline-flex; } .edr-seg button { min-height: 0; padding: 4px 10px; border-radius: 0; } .edr-seg button:first-child { border-radius: 6px 0 0 6px; } .edr-seg button:last-child { border-radius: 0 6px 6px 0; } .edr-seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .edr-state { font-weight: 600; } .edr-state.ok { color: #1d6b2b; } .edr-state.off { color: #9b1c14; } .edr-state.iso { color: #8a4a06; }
 .edr-coll button { margin-left: auto; min-height: 0; padding: 4px 10px; }
+.edr-list > *, .edr-detail, .edr-main > * { min-width: 0; }
+.edr-tools { display: flex; gap: 6px; margin-left: auto; }
+/* docked in the lab's console pane, or filling the screen */
+.edr-gui.docked { position: relative; inset: auto; z-index: auto; height: 100%; min-height: 0; border: 0; border-radius: 0; box-shadow: none; }
+.edr-gui.max, .edr-gui.docked.max { position: fixed; inset: 0; z-index: 80; height: auto; border-radius: 0; }
+.lr-term.gui { grid-template-rows: auto minmax(0, 1fr); }
+.lr-term.gui .lr-out, .lr-term.gui .lr-line, .lr-term.gui .lr-keys { display: none; }
+.lr-gui { min-height: 0; overflow: hidden; color: var(--ink); }
+.lr-gui[hidden] { display: none; }
+/* SIEM supervisor: the same frame, its own accent */
+.siem-gui .edr-top { background: #23302a; }
+.siem-gui .edr-nav { background: #2b3a33; }
+.siem-gui .edr-nav button[aria-selected="true"] { background: #3f574b; }
+.siem-sev { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: .74rem; font-weight: 600; white-space: nowrap; }
+.siem-high { background: #fde2e1; color: #9b1c14; } .siem-med { background: #ffe9d2; color: #8a4a06; } .siem-low { background: #e7f1fb; color: #1b4f86; }
+.siem-irow { grid-template-columns: auto minmax(120px, 1.4fr) minmax(0, 2fr) auto auto; }
+.siem-st { font-size: .8rem; color: var(--ink-2); } .siem-st-cleared { color: #1d6b2b; } .siem-st-active { color: #9b1c14; }
+.siem-bars { display: grid; gap: 4px; }
+.siem-bar { position: relative; display: flex; justify-content: space-between; gap: 10px; text-align: left; background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; min-height: 0; color: inherit; overflow: hidden; }
+.siem-bar span { position: absolute; inset: 0 auto 0 0; width: var(--w); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.siem-bar b, .siem-bar i { position: relative; font-style: normal; } .siem-bar b { font-weight: 500; overflow-wrap: anywhere; }
+.siem-help { color: var(--ink-3); font-size: .82rem; margin: 4px 0 8px; }
+.siem-conds { display: grid; gap: 6px; margin-bottom: 8px; }
+.siem-cond { display: grid; grid-template-columns: minmax(120px, 1fr) auto minmax(120px, 1.4fr) auto; gap: 6px; align-items: center; }
+.siem-cond select, .siem-cond input { min-width: 0; }
+.siem-form { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: end; }
+.siem-form label { display: grid; gap: 3px; font-size: .8rem; color: var(--ink-2); }
+.siem-chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; } .siem-chips .tag { cursor: pointer; border: 0; min-height: 0; }
+.siem-rule { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.siem-rule.off { opacity: .7; }
+.siem-rmain { flex: 1 1 260px; display: grid; gap: 2px; min-width: 0; } .siem-rmain small { color: var(--ink-3); overflow-wrap: anywhere; }
+.siem-rule button { min-height: 0; padding: 4px 10px; }
+.siem-sw { display: flex; align-items: center; gap: 6px; font-size: .8rem; min-width: 92px; }
+.siem-flash { display: grid; gap: 2px; border-left: 3px solid var(--accent); background: var(--surface-2, rgba(0,0,0,.03)); padding: 6px 10px; margin-bottom: 10px; border-radius: 0 6px 6px 0; font-size: .82rem; }
+.siem-flash code { font-size: .76rem; overflow-wrap: anywhere; }
+.siem-test { margin-top: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: .86rem; }
+.siem-tab { width: 100%; border-collapse: collapse; font-size: .85rem; } .siem-tab th, .siem-tab td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); } .siem-tab th { color: var(--ink-3); font-weight: 600; }
+.linkish { background: none; border: 0; padding: 0; min-height: 0; color: var(--accent); text-decoration: underline; cursor: pointer; }
+.siem-out { max-height: none; }
+@media (max-width: 760px) {
+  .siem-cond { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .siem-cond > span { display: none; } .siem-cond input { grid-column: 1; } .siem-cond button { grid-column: 2; justify-self: start; }
+  .siem-irow { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "c p t" "a a a"; } .siem-irow .siem-sev { grid-area: c; } .siem-irow b { grid-area: p; } .siem-irow time { grid-area: t; } .siem-irow > span:nth-of-type(2) { grid-area: a; font-size: .8rem; color: var(--ink-3); } .siem-irow .siem-st { display: none; }
+  .edr-tools .edr-x { padding: 2px 7px; font-size: .78rem; }
+  .edr-gui .edr-host { display: none; }
+}
 @media (max-width: 760px) {
   .edr-gui { inset: 0; border-radius: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
   .edr-nav { flex-direction: row; overflow-x: auto; padding: 6px; }

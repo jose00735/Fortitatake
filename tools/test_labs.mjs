@@ -22,8 +22,9 @@ for (const def of labs) {
   console.warn = origWarn;
   if (warnings.length) { bad++; console.log(`✗ ${def.id}: start config errors\n  ${warnings.join("\n  ")}`); continue; }
   let ok = true;
-  if (def.kind === "range") { console.log(`✓ ${def.id} (range: start config loads)`); continue; }
+  if (def.kind === "range" && !def.parts.some((p) => p.checks.length)) { console.log(`✓ ${def.id} (range: start config loads)`); continue; }
   def.parts.forEach((p, i) => {
+    if (!p.checks.length) return; // free play
     run.goto(i);
     // answers: fill with the first accepted value for the solution run
     const before = run.check();

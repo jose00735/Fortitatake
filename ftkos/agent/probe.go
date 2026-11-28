@@ -37,7 +37,7 @@ func probe(r req) (map[string]any, error) {
 			res = result(t, err)
 			if c != nil {
 				res["local"] = c.LocalAddr().String()
-				c.Close()
+				holdOpen(c, time.Duration(r.num("hold_ms", 0))*time.Millisecond)
 			}
 		case "http", "https":
 			res = httpProbe(proto, dst, port, r.str("host"), r.str("path"), to, time.Duration(r.num("hold_ms", 0))*time.Millisecond)
@@ -59,6 +59,33 @@ func probe(r req) (map[string]any, error) {
 		return nil, err
 	}
 	return res, nil
+}
+
+// a connection a lab PC "uses" stays open a while (idle, like an SSH or RDP session), so the FortiGate's
+// session table shows it; at most 64 held at once
+var holdSlots = make(chan struct{}, 64)
+
+func holdOpen(c net.Conn, hold time.Duration) {
+	if hold <= 0 {
+		c.Close()
+		return
+	}
+	select {
+	case holdSlots <- struct{}{}:
+		go func() {
+			defer func() { <-holdSlots }()
+			c.SetDeadline(time.Now().Add(hold))
+			buf := make([]byte, 512)
+			for { // read (and drop) whatever the server sends until it closes or the hold ends
+				if _, err := c.Read(buf); err != nil {
+					break
+				}
+			}
+			c.Close()
+		}()
+	default:
+		c.Close()
+	}
 }
 
 func result(t time.Time, err error) map[string]any {

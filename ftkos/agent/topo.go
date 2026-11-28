@@ -231,6 +231,8 @@ func topoClear() (map[string]any, error) {
 	edrStopAll()
 	frrStopAll()
 	ipsecStopAll()
+	dhcpStopAll()
+	authStopAll()
 	stopAllServices()
 	stopAllCaptures()
 	t := time.Now()

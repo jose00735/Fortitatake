@@ -86,6 +86,7 @@ for (const def of labs) {
     catch (e) { ok = false; console.log(`✗ ${def.id}/${p.id}: engine error ${e.message}`); break; }
     for (const r of after) {
       if (r.engine === "linux") checked++;
+      if (process.env.FTK_V) console.log(`    [${r.engine || "sim"}] ${r.pass ? "pass" : "FAIL"} ${r.text}: ${r.detail || ""}${r.simOnly ? " (" + r.simOnly + ")" : ""}`);
       if (r.disagree) { disagreements++; console.log(`  ≠ ${def.id}/${p.id} after: ${r.text}\n      kernel: ${r.detail}\n      sim:    ${r.simDetail}`); }
       if (r.engineError) console.log(`  ! ${def.id}/${p.id}: ${r.text}: ${r.engineError}`);
     }

@@ -14,7 +14,7 @@ brief: |
   send events on **TCP 555**. With the real network on, nothing here is scripted: an event appears only if the host
   really did it and the event really reached the manager.
 
-  Open FEDR-01 and press **Console** for the management console (or type `help`). Run the endpoint tests from
+  Open FEDR-01: its management console opens in the console pane (**Terminal** switches to the command line, where `help` lists the same actions; **Maximize** gives it the whole screen). Run the endpoint tests from
   **Attacks** (Endpoint test on …). The C2 addresses come from today's threat-feed snapshot and are sinkholed in the
   lab Internet.
 topology: {use: andes-secops}

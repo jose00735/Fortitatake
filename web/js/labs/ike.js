@@ -4,6 +4,7 @@
 // it as Cisco IOS-XE crypto config). The simulator negotiates two views (vpn.js); on FortiTatake OS
 // each view becomes a swanctl connection and strongSwan negotiates it for real (agent 0.16+).
 import { ipToInt, intToIp, parsePrefix, network, inPrefix } from "./net.js";
+import { iosViews, cryptoOf } from "./iosconfig.js";
 
 const P1 = "vpn ipsec phase1-interface", P2 = "vpn ipsec phase2-interface";
 
@@ -93,8 +94,10 @@ export function fgView(lab, fg, p1) {
 //   {name: Tunnel10, iface: Gi1, peer: 200.31.20.2, ike: 2, proposal: [aes256-sha256], dhgrp: [14], psk, localid?, peerid?,
 //    p2: [{name?, local: 10.99.0.0/24, remote: 10.20.0.0/16, proposal: [aes256-sha256], pfs: 14 | [14] | false}]}
 export function routerViews(lab, r) {
-  const spec = (r.spec && r.spec.ipsec) || [];
-  return spec.map((t, idx) => {
+  if (!r.crypto && !((r.spec && r.spec.ipsec) || []).length) return [];
+  const ios = iosViews(r);
+  const spec = cryptoOf(r).legacy;
+  return [...ios, ...spec.map((t, idx) => {
     const i = r.ifaces.find((x) => x.name === t.iface) || r.ifaces[0];
     return {
       dev: r, kind: "router", name: t.name, ifId: idx + 1, wan: i && i.name, type: "static",
@@ -108,7 +111,7 @@ export function routerViews(lab, r) {
           proposals: (x.proposal || t.proposal || ["aes256-sha256"]).map(String), pfs: pfs !== false, dhgrps: (pfs === false ? [] : [].concat(pfs)).map(String) };
       }),
     };
-  });
+  })];
 }
 
 // every view that terminates on this address (the other end of a tunnel to it)
