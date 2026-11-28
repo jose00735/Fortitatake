@@ -98,6 +98,10 @@
 | SD-WAN | S2.01 (3-part branch), S2.02 voice, S4.01–S4.02 tickets |
 | HA | H2.01 (3-part cluster + failover test), H4.01–H4.02 tickets |
 
+### What v0.17.3 fixes (the SIEM and EDR consoles on a PC)
+
+- Docked next to the lab's side panel, the console pane is narrower than a phone breakpoint thinks: the event rows squeezed six columns into it and overlapped. The consoles now lay out by the pane's own width (a container query): below 900 px the menu goes across the top and each event or incident takes two lines. Cells no longer overlap at any width (each one truncates in its column), and the dashboard's badges keep their size. Checked in K6.01 in both skins at 1300 px.
+
 ### What v0.17.2 adds (review focus)
 
 - **Focus on the Review screen.** Pick a kind of item (All, Cards, Questions, Interview, Labs) and a topic (any module with something due, grouped by stage, each with its due count). Only those items are reviewed; when they're done the screen offers the rest ("Review the other N"). The focus is remembered on that device until you change it; All and All topics review everything as before.

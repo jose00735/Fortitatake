@@ -583,7 +583,7 @@ button.danger { color: var(--bad); border-color: var(--bad); }
 .edr-main { overflow: auto; padding: 14px 16px; }
 .edr-main h4 { margin: 16px 0 6px; font-size: .85rem; color: var(--ink-2); }
 .edr-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
-.edr-card { border: 1px solid var(--line); border-radius: 8px; padding: 10px; display: grid; gap: 4px; }
+.edr-card { border: 1px solid var(--line); border-radius: 8px; padding: 10px; display: grid; gap: 4px; align-content: start; justify-items: start; }
 .edr-n { font-size: 1.6rem; font-weight: 700; }
 .edr-cls { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: .74rem; font-weight: 600; white-space: nowrap; }
 .edr-malicious { background: #fde2e1; color: #9b1c14; } .edr-suspicious { background: #ffe9d2; color: #8a4a06; } .edr-pup { background: #fff4c2; color: #6b5500; } .edr-likely-safe, .edr-safe { background: #dff3e1; color: #1d6b2b; }
@@ -614,7 +614,23 @@ button.danger { color: var(--bad); border-color: var(--bad); }
 .edr-gui.max, .edr-gui.docked.max { position: fixed; inset: 0; z-index: 80; height: auto; border-radius: 0; }
 .lr-term.gui { grid-template-rows: auto minmax(0, 1fr); }
 .lr-term.gui .lr-out, .lr-term.gui .lr-line, .lr-term.gui .lr-keys { display: none; }
-.lr-gui { min-height: 0; overflow: hidden; color: var(--ink); }
+.lr-gui { min-height: 0; overflow: hidden; color: var(--ink); container-type: inline-size; container-name: cgui; }
+/* rows never overlap: each cell ellipsizes in its own column */
+.edr-row > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.edr-row { font-size: .86rem; }
+/* docked in a narrow console pane (a laptop with the lab's side panel open): the phone layout, by the pane's width */
+@container cgui (max-width: 900px) {
+  .edr-gui { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); font-size: .86rem; }
+  .edr-nav { flex-direction: row; overflow-x: auto; padding: 6px; }
+  .edr-nav button { white-space: nowrap; padding: 6px 10px; }
+  .edr-host { display: none; }
+  .edr-row { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "c p t" "h r r"; row-gap: 2px; }
+  .edr-row .edr-cls { grid-area: c; } .edr-row b { grid-area: p; } .edr-row time { grid-area: t; } .edr-row > span:nth-of-type(2) { grid-area: h; color: var(--ink-3); } .edr-row .edr-rule { grid-area: r; font-size: .8rem; } .edr-row .edr-act { display: none; }
+  .siem-irow { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "c p t" "a a a"; } .siem-irow .siem-sev { grid-area: c; } .siem-irow b { grid-area: p; } .siem-irow time { grid-area: t; } .siem-irow > span:nth-of-type(2) { grid-area: a; font-size: .8rem; color: var(--ink-3); } .siem-irow .siem-st { display: none; }
+  .edr-raw { grid-template-columns: minmax(0, 1fr); } .edr-raw dt { margin-top: 6px; }
+  .edr-main { padding: 10px; }
+  .edr-cards { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+}
 .lr-gui[hidden] { display: none; }
 /* SIEM supervisor: the same frame, its own accent */
 .siem-gui .edr-top { background: #23302a; }

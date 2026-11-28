@@ -11,8 +11,8 @@ android {
         applicationId = "com.jose00735.fortitatake"
         minSdk = 29
         targetSdk = 34
-        versionCode = 43
-        versionName = "0.17.2"
+        versionCode = 44
+        versionName = "0.17.3"
     }
 
     // A fixed key so every build can update the installed app (sideloaded, personal use).
