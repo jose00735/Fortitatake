@@ -98,6 +98,13 @@
 | SD-WAN | S2.01 (3-part branch), S2.02 voice, S4.01–S4.02 tickets |
 | HA | H2.01 (3-part cluster + failover test), H4.01–H4.02 tickets |
 
+### What v0.17.1 adds (when reviews come back)
+
+- **The rating buttons say when.** Each flashcard button shows when the card comes back with that rating (Again: 10 min; Hard, Good and Easy from the FSRS scheduler at your target retention), the way Anki does. On a phone the keyboard hints give way to the interval.
+- **A sign after every review.** After any rated item (card, question, interview answer, lab part) a small chip shows the rating and when it comes back ("Good · back in 11 days · Wed, Dec 9").
+- **Settings › Review schedule.** How many items are in review and due now, a 14-day bar chart of how many come back each day (overdue items count on today), and the list of everything reviewed: what it is, the last rating, when it comes back and the date, how many times you've seen it and when you last did. Search, and filters for due now, within 7 days, later, and last rated Again or Hard.
+- Checked in the app at 1300 and 390 px with 80 seeded reviews.
+
 ### What v0.17.0 adds (troubleshooting on the wire, real DHCP and firewall authentication, SIEM and EDR consoles)
 
 - **VPN troubleshooting commands.** `get vpn ipsec tunnel summary|details|name <p1>`, `diagnose vpn ike gateway list|clear [name <p1>]`, `diagnose vpn tunnel list|up|down|stat`, `diagnose vpn ike log filter name|rem-addr4|loc-addr4|clear|list` (the IKE debug respects it) and `diagnose vpn ike stats|counts|status`. On the real network the list and summary commands read the SAs strongSwan holds in that FortiGate's namespace, `gateway clear` and `tunnel up` re-initiate there, and `diagnose debug application ike -1` shows charon's log as FortiOS-style `ike 0:<p1>:...` lines.

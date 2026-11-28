@@ -1,7 +1,7 @@
 // Widgets: one study task each. Every widget records its own events and calls done().
 import { labPart } from "./labs/view.js";
 import { h, $, $$, esc, inline, md, shuffle, norm, download } from "./core.js";
-import { S, record } from "./state.js";
+import { S, record, fmtGap, previewGap } from "./state.js";
 
 const TIER = (t) => `<span class="tag" title="Difficulty tier">D${t || 1}</span>`;
 const src = (s) => (s ? `<div class="tiny">Source: ${esc(s)}</div>` : "");
@@ -29,10 +29,7 @@ export function flashcard(root, id, done, opts = {}) {
     </div>
     <div class="row" data-reveal><button class="primary">Show answer <span class="kbd">Space</span></button></div>
     <div class="rates" hidden>
-      <button class="r1" data-r="1">Again<span class="tiny">forgot · 1</span></button>
-      <button class="r2" data-r="2">Hard<span class="tiny">struggled · 2</span></button>
-      <button class="r3" data-r="3">Good<span class="tiny">recalled · 3</span></button>
-      <button class="r4" data-r="4">Easy<span class="tiny">instant · 4</span></button>
+      ${[[1, "Again", "forgot"], [2, "Hard", "struggled"], [3, "Good", "recalled"], [4, "Easy", "instant"]].map(([r, n, w]) => `<button class="r${r}" data-r="${r}">${n}<span class="tiny">${w} · ${r}</span><span class="tiny next" title="When this card comes back if you pick ${n}">back in ${esc(fmtGap(previewGap(id, r)))}</span></button>`).join("")}
     </div></div>`);
   const t0 = Date.now();
   const reveal = () => { $(".back", el).hidden = false; $("[data-reveal]", el).hidden = true; $(".rates", el).hidden = false; };

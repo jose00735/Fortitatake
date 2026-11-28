@@ -72,6 +72,7 @@ export function record(type, body) {
   const before = S.p ? { level: S.p.level, medals: new Set(S.p.medals.map((m) => m.id)) } : null;
   rebuild();
   if (before) announce(before);
+  if (type === "review" && S.p.items.has(body.item)) announcer({ kind: "next", item: body.item, rating: body.rating, due: S.p.items.get(body.item).due });
   if (!flushing) flushing = flush();
   return ev;
 }
@@ -126,7 +127,7 @@ export function rebuild() {
         const prev = p.items.get(b.item);
         const overdue = prev && e.ts - prev.due > 86400000;
         const st = schedule(prev, b.rating, e.ts, retention());
-        st.kind = b.kind; st.module = b.module;
+        st.kind = b.kind; st.module = b.module; st.lastRating = b.rating;
         p.items.set(b.item, st);
         p.reviews++;
         if (b.rating >= 3) addXP(overdue ? 2 : 1, e.ts);
@@ -268,6 +269,32 @@ export const MEDALS = [
   { id: "level-10", name: "Double Digits", desc: "Reach level 10", test: (p) => p.level >= 10 },
 ];
 function medalsOf(p) { return MEDALS.filter((m) => { try { return m.test(p); } catch (e) { return false; } }); }
+
+// ---------- When things come back ----------
+// "10 min", "5 h", "4 days", "3 months", "1.4 years" (ms from now)
+export function fmtGap(ms) {
+  if (ms <= 60000) return "now";
+  const m = ms / 60000, hr = m / 60, d = hr / 24;
+  if (m < 60) return `${Math.round(m)} min`;
+  if (hr < 24) return `${Math.round(hr)} h`;
+  if (d < 60) { const n = Math.round(d); return `${n} day${n === 1 ? "" : "s"}`; }
+  if (d < 365) return `${Math.round(d / 30.4)} months`;
+  return `${(d / 365).toFixed(1).replace(/\.0$/, "")} years`;
+}
+// what each rating would do to an item right now: ms until it comes back
+export function previewGap(id, rating, now = Date.now()) {
+  const st = schedule(S.p.items.get(id), rating, now, Number(setting("retention", 0.9)));
+  return st.due - now;
+}
+export const RATING_NAME = { 1: "Again", 2: "Hard", 3: "Good", 4: "Easy" };
+// a readable one-line name for any review item
+export function itemTitle(id) {
+  const ref = S.itemIndex.get(id);
+  if (!ref) return id;
+  const i = ref.item, clean = (t) => String(t || "").replace(/[`*_#>]/g, "").replace(/\s+/g, " ").trim();
+  if (ref.kind === "labpart") return `Lab ${i.lab} · ${clean(i.title)}`;
+  return clean(i.front || i.stem || i.question || i.prompt || i.title || id);
+}
 
 // ---------- Queries ----------
 export function dueItems(now = Date.now(), filter = () => true) {

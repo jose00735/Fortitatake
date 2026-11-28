@@ -1,6 +1,6 @@
 // FortiTatake app shell and router.
 import { initToken, api, h, $, $$, esc, icon, MARK } from "./core.js";
-import { S, loadAll, setAnnouncer, setting, onChange, dueItems } from "./state.js";
+import { S, loadAll, setAnnouncer, setting, onChange, dueItems, fmtGap, RATING_NAME } from "./state.js";
 import { runSession } from "./session.js";
 import { home, review, library, moduleView, interview, progress, settings } from "./views.js";
 import { startPolling } from "./sync.js";
@@ -53,6 +53,18 @@ function route() {
   }
 }
 
+// after every review: a small sign saying how it went and when the item comes back
+function nextChip(a) {
+  const old = document.querySelector(".next-chip");
+  if (old) old.remove();
+  const when = new Date(a.due);
+  const gap = a.due - Date.now();
+  const day = gap < 86400000 ? when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : when.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+  const c = h(`<div class="next-chip r${a.rating}" role="status"><b>${esc(RATING_NAME[a.rating] || "")}</b><span>back in ${esc(fmtGap(gap))} · ${esc(day)}</span></div>`);
+  document.body.append(c);
+  setTimeout(() => c.classList.add("out"), 2600);
+  setTimeout(() => c.remove(), 3200);
+}
 function toast(title, text) {
   const t = h(`<div class="toast" role="status"><b>${esc(title)}</b><span class="small muted">${esc(text)}</span></div>`);
   document.body.append(t);
@@ -78,6 +90,7 @@ async function start() {
   setAnnouncer((a) => {
     if (a.kind === "level") moment(`Level ${a.level}`, `Rank: ${a.rank}. Keep the pressure on.`);
     if (a.kind === "medal") toast("Medal earned: " + a.medal.name, a.medal.desc);
+    if (a.kind === "next") nextChip(a);
   });
   onChange(updateRail);
   updateRail();

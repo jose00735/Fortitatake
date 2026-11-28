@@ -1,6 +1,6 @@
 // Screens: Command (home), Review, Library, Interview Studio, Progress, Settings.
 import { h, $, $$, esc, inline, md, shuffle, icon, tokenValue, download, api } from "./core.js";
-import { S, record, setting, dueItems, moduleOrder, nextModule, openSession, MEDALS, xpForNext } from "./state.js";
+import { S, record, setting, dueItems, moduleOrder, nextModule, openSession, MEDALS, xpForNext, fmtGap, itemTitle, RATING_NAME } from "./state.js";
 import { anyItem, flashcard, quiz, lab, scenario, drill, telecyborg, setKeys } from "./widgets.js";
 import { newSession, BLOCKS } from "./session.js";
 import { syncPanel } from "./sync.js";
@@ -180,6 +180,8 @@ export function settings(main, info) {
       <h3>Study plan</h3>
       <label class="field">Sorties per day<select data-k="sessions_per_day">${[1, 2, 3].map((n) => `<option ${+setting("sessions_per_day", 2) === n ? "selected" : ""}>${n}</option>`).join("")}</select></label>
       <label class="field">Target retention<select data-k="retention">${[0.85, 0.9, 0.93].map((n) => `<option value="${n}" ${+setting("retention", 0.9) === n ? "selected" : ""}>${Math.round(n * 100)} %</option>`).join("")}</select></label>
+      <h3>Review schedule</h3>
+      <div data-sched></div>
       <h3>Interview dates</h3>
       <div class="grid2"><label class="field">Recruiter<input type="date" data-k="date_recruiter" value="${esc(setting("date_recruiter", ""))}"></label><label class="field">Hiring manager<input type="date" data-k="date_hm" value="${esc(setting("date_hm", ""))}"></label></div>
       <label class="field" style="max-width:50%">Technical<input type="date" data-k="date_technical" value="${esc(setting("date_technical", ""))}"></label>
@@ -201,4 +203,46 @@ export function settings(main, info) {
     download(`fortitatake-backup-${new Date().toISOString().slice(0, 10)}.ftbackup.jsonl`, await r.text(), "application/x-ndjson");
   };
   syncPanel($("[data-sync]", el));
+  schedulePanel($("[data-sched]", el));
+}
+
+// Everything reviewed so far: when it comes back, how it went last time, and how many come back each day
+const KIND_LABEL = { card: "Card", quiz: "Question", labpart: "Lab", interview: "Interview" };
+function schedulePanel(box) {
+  const DAY = 86400000;
+  const now = Date.now();
+  const start = new Date(now); start.setHours(0, 0, 0, 0);
+  const list = [...S.p.items.entries()].filter(([id]) => S.itemIndex.has(id)).map(([id, st]) => ({ id, st, title: itemTitle(id) })).sort((a, b) => a.st.due - b.st.due);
+  // the next 14 days: overdue items count on today
+  const days = Array.from({ length: 14 }, (_, i) => ({ t: start.getTime() + i * DAY, n: 0 }));
+  for (const x of list) { const i = Math.max(0, Math.floor((x.st.due - start.getTime()) / DAY)); if (i < 14) days[i].n++; }
+  const max = Math.max(1, ...days.map((d) => d.n));
+  const dueNow = list.filter((x) => x.st.due <= now).length;
+  const later = list.filter((x) => x.st.due >= start.getTime() + 14 * DAY).length;
+  let filter = "all", q = "", shown = 120;
+  box.innerHTML = `<p class="small muted">${list.length} item${list.length === 1 ? "" : "s"} in review · <b>${dueNow}</b> due now · ${later} not back for two weeks or more. Each good recall pushes an item further out (about ×3 each time), so the daily load levels off once you add new items at a steady pace.</p>
+    <div class="sched-days" role="img" aria-label="Items coming back each day for the next 14 days">${days.map((d, i) => `<div class="sched-day" title="${esc(new Date(d.t).toLocaleDateString([], { weekday: "long", day: "numeric", month: "short" }))}: ${d.n}"><span class="sched-n">${d.n || ""}</span><span class="sched-bar" style="--h:${Math.round((d.n / max) * 100)}%"></span><span class="sched-lbl${i === 0 ? " today" : ""}">${i === 0 ? "Now" : new Date(d.t).toLocaleDateString([], { weekday: "narrow" })}</span></div>`).join("")}</div>
+    <div class="row sched-ctl"><input type="search" data-sq placeholder="Search reviewed items" aria-label="Search reviewed items"><select data-sf aria-label="Show"><option value="all">All</option><option value="now">Due now</option><option value="week">Within 7 days</option><option value="later">Later</option><option value="again">Again or Hard last</option></select></div>
+    <div class="sched-list" role="list"></div>`;
+  const out = $(".sched-list", box);
+  const draw = () => {
+    const rows = list.filter((x) => {
+      if (q && !x.title.toLowerCase().includes(q)) return false;
+      if (filter === "now") return x.st.due <= now;
+      if (filter === "week") return x.st.due > now && x.st.due <= now + 7 * DAY;
+      if (filter === "later") return x.st.due > now + 7 * DAY;
+      if (filter === "again") return x.st.lastRating <= 2;
+      return true;
+    });
+    out.innerHTML = rows.slice(0, shown).map((x) => {
+      const gap = x.st.due - now;
+      const when = gap <= 0 ? "due now" : `back in ${fmtGap(gap)}`;
+      const date = new Date(x.st.due).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+      return `<div class="sched-row" role="listitem"><span class="tag">${esc(KIND_LABEL[x.st.kind] || "Item")}</span><span class="sched-t" title="${esc(x.title)}">${esc(x.title)}</span><span class="sched-r r${x.st.lastRating || 3}">${esc(RATING_NAME[x.st.lastRating] || "")}</span><span class="sched-w${gap <= 0 ? " due" : ""}">${esc(when)}<small>${gap <= 0 ? "" : `${esc(date)} · `}seen ${x.st.reps}×, last ${esc(fmtGap(now - x.st.last))} ago</small></span></div>`;
+    }).join("") + (rows.length > shown ? `<button class="ghost small" data-more>Show ${Math.min(120, rows.length - shown)} more of ${rows.length - shown}</button>` : "") || `<p class="small muted">${list.length ? "Nothing matches." : "Nothing reviewed yet: items appear here after your first sortie."}</p>`;
+    const m = $("[data-more]", out); if (m) m.onclick = () => { shown += 120; draw(); };
+  };
+  $("[data-sq]", box).oninput = (e) => { q = e.target.value.trim().toLowerCase(); shown = 120; draw(); };
+  $("[data-sf]", box).onchange = (e) => { filter = e.target.value; shown = 120; draw(); };
+  draw();
 }
