@@ -40,7 +40,7 @@ checks:
       - config: {dev: FGT-A, path: system ha, attr: hbdev, has: [port3, port4]}
       - config: {dev: FGT-B, path: system ha, attr: hbdev, has: [port3, port4]}
   - text: "What is this failure called?"
-    answer: {accept: ["~split.?brain"], hint: "Two primaries that can't see each other.", why: "Split brain: with the only heartbeat link down, each unit believed the other was dead and both became primary."}
+    answer: {choices: ["Split brain: with the only heartbeat link down, both units became primary", "HA failover: the secondary took over as designed", "Session pickup failure: sessions weren't synchronized", "Flapping: the cluster switched roles repeatedly"], accept: ["~split.?brain"], hint: "Two primaries that can't see each other.", why: "Split brain: with the only heartbeat link down, each unit believed the other was dead and both became primary."}
 hints:
   - "`get system ha status` on each unit: how many members does each see?"
   - "Add port4 as a second heartbeat on both units: `set hbdev port3 50 port4 50`."

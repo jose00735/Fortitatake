@@ -267,6 +267,26 @@ export function formatRoutes(kernel, simRoutes) {
   return lines.join("\n");
 }
 
+// ---------------------------------------------------------------- get router info kernel / diagnose ip route list
+// `ip -j route show table all` in FortiOS's FIB format (main = 254, local = 255; the IPsec and IPv6 tables are left out)
+export function formatKernel(kernel, intfNames) {
+  const idx = (d) => { const i = intfNames.indexOf(d); return `${i < 0 ? 0 : i + 3}(${d || "Null"})`; };
+  const mask = (len) => { const m = len === 0 ? 0 : (0xffffffff << (32 - len)) >>> 0; return [24, 16, 8, 0].map((s) => (m >>> s) & 255).join("."); };
+  const proto = { kernel: 2, static: 11, boot: 11, ospf: 188, bgp: 186, zebra: 11 };
+  const scope = { global: 0, link: 253, host: 254 };
+  const out = [];
+  for (const r of kernel) {
+    const tab = r.table === "local" ? 255 : !r.table || r.table === "main" ? 254 : null;
+    if (tab === null || String(r.dst).includes(":") || r.dev === "lo") continue;
+    const dst = r.dst === "default" ? "0.0.0.0/0" : r.dst.includes("/") ? r.dst : `${r.dst}/32`;
+    const [n, l] = dst.split("/");
+    const type = r.type === "local" ? 2 : r.type === "broadcast" ? 3 : r.type === "blackhole" ? 6 : 1;
+    const p = tab === 255 ? `0.0.0.0/0.0.0.0/0->${n}/32` : `${n}/${mask(Number(l))}/${l}->0.0.0.0/0`;
+    out.push(`tab=${tab} vf=0 scope=${scope[r.scope] ?? 0} type=${type} proto=${proto[r.protocol] ?? 11} prio=${r.metric || 0} ${p} pref=${r.prefsrc || "0.0.0.0"} gwy=${r.gateway || "0.0.0.0"} dev=${idx(r.dev)}`);
+  }
+  return out.sort((a, b) => a.localeCompare(b)).join("\n") || "(the kernel holds no IPv4 routes in this namespace)";
+}
+
 // lookups over the compiled lab for one FortiGate (next hop, egress interface, interface IP)
 export function routeHelpers(c, fgId) {
   const toN = (ip) => ip.split(".").reduce((a, b) => a * 256 + Number(b), 0);

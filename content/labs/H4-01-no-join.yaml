@@ -28,7 +28,7 @@ checks:
   - text: "FGT-B is secondary"
     ha: {dev: FGT-B, role: secondary}
   - text: "Root cause"
-    answer: {accept: ["~group.?name|typo|lc-clustr|group"], hint: "Compare `show system ha` on both units line by line.", why: "FGT-B was configured with group-name LC-CLUSTR instead of LC-CLUSTER; units with different group names never join."}
+    answer: {choices: ["FGT-B has group-name LC-CLUSTR instead of LC-CLUSTER, so the units never join", "The heartbeat interfaces are on different VLANs", "The HA password differs between the units", "The firmware versions differ by one patch release"], accept: ["~group.?name|typo|lc-clustr|group"], hint: "Compare `show system ha` on both units line by line.", why: "FGT-B was configured with group-name LC-CLUSTR instead of LC-CLUSTER; units with different group names never join."}
 hints:
   - "The heartbeat is cabled and up; something in the HA identity differs."
   - "On FGT-B: `config system ha` / `set group-name LC-CLUSTER`."

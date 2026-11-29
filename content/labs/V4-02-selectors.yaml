@@ -33,7 +33,7 @@ checks:
   - text: "Cali's selectors cover the new 10.21.0.0/16 too"
     config: {dev: FGT-CLO, path: vpn ipsec phase2-interface, key: VPN-BOG-P2, attr: dst-subnet, equals: 10.20.0.0/15}
   - text: "Root cause"
-    answer: {accept: ["~selector|ts_unacceptable|traffic selector|phase ?2|mirror|subnet"], hint: "Compare the phase2 subnets on both ends.", why: "HQ widened its local selector to 10.20.0.0/15, but Cali still proposed 10.20.0.0/16 as remote, so the selectors no longer mirror (TS_UNACCEPTABLE)."}
+    answer: {choices: ["HQ widened its local selector to /15 while Cali still proposes /16: the selectors no longer mirror", "The phase1 proposals stopped matching after the change", "PFS is enabled on one side only", "The static route to the tunnel was removed"], accept: ["~selector|ts_unacceptable|traffic selector|phase ?2|mirror|subnet"], hint: "Compare the phase2 subnets on both ends.", why: "HQ widened its local selector to 10.20.0.0/15, but Cali still proposed 10.20.0.0/16 as remote, so the selectors no longer mirror (TS_UNACCEPTABLE)."}
 hints:
   - "The IKE debug on FGT-BOG shows a notify about traffic selectors."
   - "Selectors must mirror: Cali's dst-subnet must match HQ's src-subnet. Remember Cali's route too."

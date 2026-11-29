@@ -68,7 +68,7 @@ checks:
   - text: "The warehouse browses again"
     probe: {from: WH-PC, to: www.google.com, proto: tcp, port: 443}
   - text: "Root cause"
-    answer: {accept: ["~mtu|jumbo|9000|exstart"], sample: "The new switch uses MTU 9000 on the uplink; FortiGate port5 is 1500, so the adjacency is stuck in ExStart", hint: "A neighbor that exists but never reaches Full: which state, and what is compared in that state?", why: "OSPF compares the interface MTU in the database description exchange. 9000 vs 1500 leaves the adjacency in ExStart: hellos work (so the integrator 'sees' the neighbor) but no routes are exchanged."}
+    answer: {choices: ["The interface MTUs differ (9000 vs 1500), so the adjacency sticks in ExStart", "The area IDs differ, so hellos are discarded", "The router IDs are duplicated, so the neighbor flaps", "The network type is broadcast on one side and point-to-point on the other, so no DR is elected"], accept: ["~mtu|jumbo|9000|exstart"], sample: "The new switch uses MTU 9000 on the uplink; FortiGate port5 is 1500, so the adjacency is stuck in ExStart", hint: "A neighbor that exists but never reaches Full: which state, and what is compared in that state?", why: "OSPF compares the interface MTU in the database description exchange. 9000 vs 1500 leaves the adjacency in ExStart: hellos work (so the integrator 'sees' the neighbor) but no routes are exchanged."}
 hints:
   - "`get router info ospf neighbor` shows the state; `diagnose ip router ospf all enable` + `diagnose debug enable` tells you why."
   - "Match the MTU or tell OSPF to ignore it on port5: `config ospf-interface` / `edit CORE` / `set interface port5` / `set mtu-ignore enable`. Plan the real fix (same MTU both sides) for the next window."

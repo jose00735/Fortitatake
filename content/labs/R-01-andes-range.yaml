@@ -40,9 +40,9 @@ parts:
       - "On FGT-BOG, `show firewall policy 30`: which services does the HQ LAN get to APP-01?"
     checks:
       - text: "How far did S4 get on the untouched network?"
-        answer: {accept: ["~all|end|through|complete|5|every|whole|nothing stop"], hint: "Read the last line of the run.", why: "Nothing stopped it: SSH is open from the whole HQ LAN, servers may reach anything on the Internet, and FortiEDR is in Simulation mode, so it only records."}
+        answer: {choices: ["All the way through: nothing stopped any step", "It stopped at the SSH brute force on the FortiGate", "It stopped at the download, blocked by web filtering", "FortiEDR stopped the miner when it started"], accept: ["~all|end|through|complete|5|every|whole|nothing stop"], hint: "Read the last line of the run.", why: "Nothing stopped it: SSH is open from the whole HQ LAN, servers may reach anything on the Internet, and FortiEDR is in Simulation mode, so it only records."}
       - text: "Why did FortiEDR see steps but stop none of them?"
-        answer: {accept: ["~simulation|detect only|not prevention|prevention off|mode"], hint: "Security Settings on FEDR-01.", why: "Every FortiEDR policy starts in Simulation: it raises the event and lets the process run. Prevention is what blocks."}
+        answer: {choices: ["Every FortiEDR policy starts in Simulation: it raises events but lets the process run", "The collectors on the servers were disconnected", "FortiEDR only blocks processes that are unsigned", "The exceptions list allows anything run by root"], accept: ["~simulation|detect only|not prevention|prevention off|mode"], hint: "Security Settings on FEDR-01.", why: "Every FortiEDR policy starts in Simulation: it raises the event and lets the process run. Prevention is what blocks."}
     hints:
       - "The sequence list under the dropdown shows each step with the controls that could stop it."
       - "On FEDR-01, **Security Settings** shows each policy's mode."

@@ -36,7 +36,7 @@ checks:
   - text: "Staff keep deep inspection"
     config: {dev: FGT-MAC, path: firewall policy, key: "3", attr: ssl-ssh-profile, equals: deep-inspection}
   - text: "Why didn't staff PCs see the warning?"
-    answer: {accept: ["~ca|certificate authority|trust|domain|gpo|installed"], hint: "Who signs the certificate the browser receives under deep inspection?", why: "Deep inspection re-signs sites with the FortiGate CA; domain PCs trust it (pushed by GPO), guest phones don't."}
+    answer: {choices: ["Domain PCs trust the FortiGate CA (pushed by GPO); guest phones don't, so only they warn", "Staff PCs are exempted from deep inspection by an address group", "Staff browsers ignore certificate errors through a GPO", "Guest phones use a different SSID with certificate inspection only"], accept: ["~ca|certificate authority|trust|domain|gpo|installed"], hint: "Who signs the certificate the browser receives under deep inspection?", why: "Deep inspection re-signs sites with the FortiGate CA; domain PCs trust it (pushed by GPO), guest phones don't."}
 hints:
   - "Under deep inspection the FortiGate presents its own certificate for every site."
   - "On the guest policy (4) use certificate-inspection: filtering by host still works without decrypting."

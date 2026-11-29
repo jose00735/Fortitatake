@@ -43,7 +43,7 @@ checks:
   - text: "Staff can still reach the portal over HTTPS"
     probe: {from: ADMIN-PC, to: 192.168.50.10, proto: tcp, port: 443}
   - text: "Why couldn't you delete LAN-Staff?"
-    answer: {accept: ["~used|referenc|in use|policy"], hint: "Read the error: 'The entry is used by other ... entries'.", why: "FortiOS won't delete an object a policy references. Rename updates references for you; delete doesn't."}
+    answer: {choices: ["A firewall policy still references it, and FortiOS won't delete a referenced object", "Address objects can only be renamed, never deleted, once created", "It's a default object that ships with FortiOS and is read-only", "You need to disable the object first, then delete it"], accept: ["~used|referenc|in use|policy"], hint: "Read the error: 'The entry is used by other ... entries'.", why: "FortiOS won't delete an object a policy references. Rename updates references for you; delete doesn't."}
 expect_fail: ["delete LAN-Staff"]
 hints:
   - "The backup command starts with `execute backup config tftp`, then a file name, then the server IP."

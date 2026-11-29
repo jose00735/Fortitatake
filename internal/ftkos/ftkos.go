@@ -153,6 +153,9 @@ func (m *Manager) startJob(kind string, f func(j *job) error) error {
 			st["state"], st["error"] = "failed", err.Error()
 		}
 		m.emit("job", st)
+		if err != nil && !strings.Contains(err.Error(), "context canceled") {
+			m.DebugReport(fmt.Sprintf("the %s job failed: %v", kind, err))
+		}
 	}()
 	return nil
 }
@@ -440,6 +443,17 @@ func (m *Manager) API(w http.ResponseWriter, r *http.Request, sub string) {
 	case sub == "lab/stop" && post:
 		m.labStop()
 		writeJSON(w, 200, map[string]bool{"stopped": true})
+	case sub == "debug" && post: // write a report now (the "make a debug report" button)
+		var in struct{ Reason string }
+		json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&in)
+		if in.Reason == "" {
+			in.Reason = "asked for from the app"
+		}
+		p, text := m.DebugReport(in.Reason)
+		writeJSON(w, 200, map[string]any{"file": filepath.Base(p), "text": text})
+	case sub == "debug" && !post: // the latest report, written on a failure or on request
+		name, b := m.latestDebug()
+		writeJSON(w, 200, map[string]any{"file": name, "text": string(b)})
 	case sub == "report" && !post:
 		b, err := os.ReadFile(filepath.Join(m.Dir, "report.json"))
 		if err != nil {

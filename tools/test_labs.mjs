@@ -29,7 +29,7 @@ for (const def of labs) {
     // answers: fill with the first accepted value for the solution run
     const before = run.check();
     if (!p.allow_pre_pass && before.every((r) => r.pass)) { ok = false; console.log(`✗ ${def.id}/${p.id}: passes before any work`); }
-    for (const c of p.checks) if (c.answer) run.answers[c.id] = c.answer.sample || String([].concat(c.answer.accept)[0]).replace(/^~/, "").split("|")[0].replace(/\.\?|\.\*|\.\+/g, "").replace(/[\\^$()]/g, "");
+    for (const c of p.checks) if (c.answer) run.answers[c.id] = c.answer.choices ? c.answer.choices[0] : c.answer.sample || String([].concat(c.answer.accept)[0]).replace(/^~/, "").split("|")[0].replace(/\.\?|\.\*|\.\+/g, "").replace(/[\\^$()]/g, "");
     const logLen = run.log.length;
     run.applySolution(p);
     const errs = [];

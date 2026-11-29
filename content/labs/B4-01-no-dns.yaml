@@ -36,7 +36,7 @@ checks:
   - text: "Remote desktop to the Internet is still blocked"
     probe: {from: RECEPCION, to: rdp.example.net, proto: tcp, port: 3389, expect: fail}
   - text: "Root cause"
-    answer: {accept: ["~dns|53|name resol"], hint: "What does a browser need before it can open https://www.fortinet.com?", why: "The hardened service group dropped DNS (UDP/TCP 53), so names never resolve; IP traffic still works."}
+    answer: {choices: ["The hardened service group dropped DNS (53), so names never resolve while IP traffic still works", "The web filter profile blocks every category after the hardening", "NAT was disabled on the outbound policy, so replies never come back", "The default route moved to the wrong ISP during the change"], accept: ["~dns|53|name resol"], hint: "What does a browser need before it can open https://www.fortinet.com?", why: "The hardened service group dropped DNS (UDP/TCP 53), so names never resolve; IP traffic still works."}
 hints:
   - "nslookup on RECEPCION times out; ping by IP works. What service is missing?"
   - "`show firewall service group SVC-STAFF-WEB`: add DNS to it."

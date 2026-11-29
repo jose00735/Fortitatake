@@ -61,7 +61,7 @@ checks:
   - text: "jperez reaches the ERP after logging in"
     probe: {from: FIN-PC, to: 10.20.40.20, proto: tcp, port: 443, as: [jperez, Andes.Fin26]}
   - text: "Root cause"
-    answer: {accept: ["~bind|service account|svc-fortigate|rotat"], sample: "The service account's bind password was rotated in AD but not on the FortiGate", hint: "Which credentials does the FortiGate use before it even looks at jperez's password?", why: "With type regular the FortiGate first binds as svc-fortigate. Its password changed in AD, so the bind fails (invalid credentials, 49) and every user fails, whatever they type."}
+    answer: {choices: ["The FortiGate's bind account password changed in AD, so the bind fails for every user", "The users' passwords expired after the AD migration", "The LDAP server moved to port 636 and requires LDAPS", "The common-name identifier changed from sAMAccountName to cn"], accept: ["~bind|service account|svc-fortigate|rotat"], sample: "The service account's bind password was rotated in AD but not on the FortiGate", hint: "Which credentials does the FortiGate use before it even looks at jperez's password?", why: "With type regular the FortiGate first binds as svc-fortigate. Its password changed in AD, so the bind fails (invalid credentials, 49) and every user fails, whatever they type."}
 hints:
   - "`diagnose debug application fnbamd -1`, `diagnose debug enable`, then log in again from FIN-PC (or run `diagnose test authserver ldap DC-LDAP jperez Andes.Fin26`)."
   - "Every user failing at once points at something shared: the bind account. `config user ldap` / `edit DC-LDAP` / `set password` with the new value."

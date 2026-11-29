@@ -28,7 +28,7 @@ checks:
   - text: "VPN-CLO is up"
     tunnel: {dev: FGT-BOG, name: VPN-CLO}
   - text: "Root cause"
-    answer: {accept: ["~psk|pre.?shared|key|secret|authentication"], hint: "What does AUTHENTICATION_FAILED mean in IKEv2?", why: "Only FGT-BOG got the new key; FGT-CLO still uses the old one, so authentication fails."}
+    answer: {choices: ["Only FGT-BOG got the new pre-shared key; FGT-CLO still uses the old one", "The DH groups changed on one side", "The tunnel's DPD timers are too aggressive and tear it down", "NAT-T was disabled after the key rotation"], accept: ["~psk|pre.?shared|key|secret|authentication"], hint: "What does AUTHENTICATION_FAILED mean in IKEv2?", why: "Only FGT-BOG got the new key; FGT-CLO still uses the old one, so authentication fails."}
 hints:
   - "The debug on FGT-BOG ends with a notify about authentication."
   - "Set the new PSK on FGT-CLO's VPN-BOG."

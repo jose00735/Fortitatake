@@ -317,7 +317,9 @@ function backupCheck(lab, c) {
 }
 
 function answerCheck(c, given) {
-  if (given === undefined || given === null || String(given).trim() === "") return { pass: false, detail: "Answer the question." };
+  if (given === undefined || given === null || String(given).trim() === "") return { pass: false, detail: c.answer.choices ? "Pick an answer." : "Answer the question." };
+  // multiple choice: the first listed choice is the right one (the page shuffles them)
+  if (c.answer.choices) return given === c.answer.choices[0] ? { pass: true, detail: c.answer.why || "Correct." } : { pass: false, detail: c.answer.hint || "Not quite. Look at the evidence again." };
   const g = String(given).toLowerCase().replace(/\s+/g, " ").trim();
   const ok = [].concat(c.answer.accept).some((a) => (String(a).startsWith("~") ? new RegExp(String(a).slice(1), "i").test(g) : g === String(a).toLowerCase()));
   return ok ? { pass: true, detail: c.answer.why || "Correct." } : { pass: false, detail: c.answer.hint || "Not quite. Look at the evidence again." };

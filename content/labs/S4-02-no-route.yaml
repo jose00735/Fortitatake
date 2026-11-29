@@ -28,7 +28,7 @@ checks:
   - text: "The default route uses the SD-WAN zone"
     route: {dev: FGT-CLO, dst: 0.0.0.0/0, via: 190.14.8.1}
   - text: "Root cause"
-    answer: {accept: ["~route|default|sdwan-zone|routing"], hint: "`get router info routing-table all`.", why: "The default route was deleted and never recreated with sdwan-zone, so there was no route to the Internet."}
+    answer: {choices: ["The default route was deleted and never recreated with sdwan-zone, so there's no route out", "The SD-WAN rule sends traffic to a dead member", "The policy to the Internet still names wan1 instead of the SD-WAN zone", "The health check marks both members dead"], accept: ["~route|default|sdwan-zone|routing"], hint: "`get router info routing-table all`.", why: "The default route was deleted and never recreated with sdwan-zone, so there was no route to the Internet."}
 hints:
   - "Debug flow would show 'no route' before any policy is checked."
   - "`config router static` / `edit 0` / `set sdwan-zone virtual-wan-link`."

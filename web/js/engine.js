@@ -194,7 +194,7 @@ export async function engineView(main) {
     <div class="card eg-main"><div data-gauge></div><div class="eg-cols"><div data-phases></div><div data-details></div></div>
       <div data-error></div>
       <details class="eg-log"><summary>Raw build log</summary><pre data-log></pre></details></div>
-    <div data-link></div><div data-test></div><div data-builds></div><div data-feeds></div>
+    <div data-link></div><div data-test></div><div data-builds></div><div data-debug id="debug"></div><div data-feeds></div>
   </div>`));
   // threat-intel feeds for the SecOps labs: downloaded by the app once a day, sinkholed in the labs
   async function renderFeeds() {
@@ -212,6 +212,24 @@ export async function engineView(main) {
     };
   }
   renderFeeds();
+
+  // debug reports: written by FortiTatake when the OS fails; save or copy one to share it
+  async function renderDebug() {
+    const box = $("[data-debug]", main);
+    let d = {};
+    try { d = await api("engine/debug"); } catch { d = {}; }
+    const reason = (/^reason: (.*)$/m.exec(d.text || "") || [])[1] || "";
+    box.innerHTML = `<div class="card"><h3>Debug report</h3>
+      <p class="small muted">When FortiTatake OS fails to boot, a build or test fails, or the lab VM stops, FortiTatake writes a report with the console log of every boot attempt and the recent engine events (no passwords or keys). Save or copy it and share it to get the problem fixed.</p>
+      ${d.file ? `<p class="small"><b>${esc(d.file)}</b>${reason ? ` · ${esc(reason)}` : ""}</p>` : `<p class="small muted">No report yet: nothing has failed.</p>`}
+      <div class="row">${d.file ? `<button data-dsave>Save report</button><button class="ghost" data-dcopy>Copy to clipboard</button>` : ""}<button class="ghost" data-dnew>Make a report now</button><span class="small muted" data-dmsg></span></div></div>`;
+    const msg = (t) => { $("[data-dmsg]", box).textContent = t; };
+    const save = (name, text) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" })); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); };
+    const sb = $("[data-dsave]", box); if (sb) sb.onclick = () => { save(d.file, d.text); msg("Saved."); };
+    const cb = $("[data-dcopy]", box); if (cb) cb.onclick = async () => { try { await navigator.clipboard.writeText(d.text); msg("Copied."); } catch { msg("Copy isn't allowed here: use Save."); } };
+    $("[data-dnew]", box).onclick = async (e) => { e.target.disabled = true; try { await api("engine/debug", { method: "POST", body: { reason: "asked for from the OS screen" } }); } catch (err) { msg(err.message); } renderDebug(); };
+  }
+  renderDebug();
 
   async function refreshStatus() {
     try { status = await api("engine/status"); } catch { return; }

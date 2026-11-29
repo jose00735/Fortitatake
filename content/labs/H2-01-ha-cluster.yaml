@@ -96,7 +96,7 @@ parts:
       - text: "QA-PC still reaches the INVIMA portal"
         probe: {from: QA-PC, to: portal.invima.gov.co, proto: tcp, port: 443}
       - text: "Why did FGT-B become primary despite the lower priority?"
-        answer: {accept: ["~monitor|link|port1|interface"], hint: "Look at 'Primary selected using' in `get system ha status`.", why: "Monitored interfaces are compared first: FGT-B had both monitored ports up, FGT-A only one."}
+        answer: {choices: ["Monitored interfaces are compared before priority: FGT-B had more monitored ports up", "Override is disabled, so the unit with the higher uptime always wins", "The serial number breaks ties before priority is looked at", "Priority only counts after the HA heartbeat has been up for 5 minutes"], accept: ["~monitor|link|port1|interface"], hint: "Look at 'Primary selected using' in `get system ha status`.", why: "Monitored interfaces are compared first: FGT-B had both monitored ports up, FGT-A only one."}
     hints:
       - "The election compares monitored interfaces up before priority, even with override."
       - "`get system ha status` on FGT-B shows the reason in 'Primary selected using'."

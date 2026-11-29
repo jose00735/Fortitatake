@@ -34,7 +34,7 @@ checks:
   - text: "FGT-CLO is managed and synchronized"
     fmg: {dev: FMG-BOG, device: FGT-CLO, status: synchronized}
   - text: "Root cause"
-    answer: {accept: ["~source|fmg-source-ip|tunnel|interface ip|no ip"], hint: "Which IP does FGT-CLO use for its own traffic towards 10.20.10.81?", why: "FGFM left through the tunnel interface, which has no IP, so it had no usable source; fmg-source-ip 10.30.0.1 fixes it."}
+    answer: {choices: ["FGFM left through the tunnel interface, which has no IP; fmg-source-ip fixes the source", "The FortiManager's serial isn't in the FortiGate's central-management config", "TCP 541 is blocked by the hub's policy", "The FortiManager ADOM runs an older firmware version"], accept: ["~source|fmg-source-ip|tunnel|interface ip|no ip"], hint: "Which IP does FGT-CLO use for its own traffic towards 10.20.10.81?", why: "FGFM left through the tunnel interface, which has no IP, so it had no usable source; fmg-source-ip 10.30.0.1 fixes it."}
 hints:
   - "User traffic works because it has 10.30.0.x sources. The FortiGate's own traffic doesn't."
   - "`set fmg-source-ip 10.30.0.1` in `config system central-management`, then authorize on FMG-BOG."

@@ -37,7 +37,7 @@ checks:
   - text: "CLO-PC reaches the ERP"
     probe: {from: CLO-PC, to: 10.20.10.20, proto: tcp, port: 443}
   - text: "Root cause"
-    answer: {accept: ["~remote.?gw|old ip|190\\.14\\.8\\.2|peer address|gateway address"], hint: "Where does HQ send its IKE packets?", why: "HQ's phase1 still pointed remote-gw at Cali's old IP, 190.14.8.2; nothing answers there any more."}
+    answer: {choices: ["HQ's phase1 remote-gw still points at Cali's old IP, where nothing answers", "The pre-shared keys don't match after the ISP change", "Cali's new ISP blocks UDP 500 and 4500", "The phase2 selectors don't mirror after the move"], accept: ["~remote.?gw|old ip|190\\.14\\.8\\.2|peer address|gateway address"], hint: "Where does HQ send its IKE packets?", why: "HQ's phase1 still pointed remote-gw at Cali's old IP, 190.14.8.2; nothing answers there any more."}
 hints:
   - "On FGT-BOG: `diagnose debug application ike -1`, `diagnose debug enable`, `diagnose vpn ike gateway clear`. Who answers?"
   - "`set remote-gw 190.14.9.66` on FGT-BOG's VPN-CLO."

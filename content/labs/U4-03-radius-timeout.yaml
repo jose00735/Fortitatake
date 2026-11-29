@@ -64,7 +64,7 @@ checks:
   - text: "lgomez browses after logging in"
     probe: {from: HQ-PC, to: www.google.com, proto: tcp, port: 443, as: [lgomez, "Contr4t1sta!"]}
   - text: "Root cause"
-    answer: {accept: ["~source|client|10\\.20\\.10\\.1|nas"], sample: "source-ip 10.20.10.1 makes requests come from an IP that isn't an NPS RADIUS client, so NPS drops them silently", hint: "Which IP does NPS see the request coming from?", why: "NPS discards requests from unknown clients without answering, so the FortiGate sees a timeout. The partner forced source-ip 10.20.10.1 (the LAN IP), but the client entry is 10.20.40.1."}
+    answer: {choices: ["The RADIUS requests come from 10.20.10.1, but NPS only knows the client 10.20.40.1, so it silently drops them", "The RADIUS shared secret is wrong, so NPS answers Access-Reject", "NPS listens on 1645 and the FortiGate sends to 1812", "The users aren't in the NPS network policy's group"], accept: ["~source|client|10\\.20\\.10\\.1|nas"], sample: "source-ip 10.20.10.1 makes requests come from an IP that isn't an NPS RADIUS client, so NPS drops them silently", hint: "Which IP does NPS see the request coming from?", why: "NPS discards requests from unknown clients without answering, so the FortiGate sees a timeout. The partner forced source-ip 10.20.10.1 (the LAN IP), but the client entry is 10.20.40.1."}
 hints:
   - "A timeout (not a reject) from NPS usually means NPS doesn't know the client. `show user radius NPS` and look for anything that changes the source address."
   - "`unset source-ip` (the FortiGate then uses port4, 10.20.40.1), or set it to 10.20.40.1."

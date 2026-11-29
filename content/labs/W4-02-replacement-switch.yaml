@@ -79,7 +79,7 @@ checks:
   - text: "SCAN-02 opens the ERP"
     probe: {from: SCAN-02, to: 10.20.10.20, proto: tcp, port: 443}
   - text: "Root cause"
-    answer: {accept: ["~serial|authori|new switch|replace|discovered"], sample: "The RMA switch has a new serial: it's only discovered, not authorized, and the port VLANs are configured under the old serial", hint: "What identifies a managed switch on the FortiGate?", why: "Managed switches are keyed by serial number. The replacement shows up as a new, unauthorized switch, and all port settings still belong to the old serial."}
+    answer: {choices: ["Switches are keyed by serial: the replacement is a new, unauthorized switch and the port settings stay with the old serial", "The replacement runs a different firmware, so FortiLink refuses it", "The FortiLink interface needs a reboot to learn a new MAC", "The new switch came up in standalone mode with a static IP"], accept: ["~serial|authori|new switch|replace|discovered"], sample: "The RMA switch has a new serial: it's only discovered, not authorized, and the port VLANs are configured under the old serial", hint: "What identifies a managed switch on the FortiGate?", why: "Managed switches are keyed by serial number. The replacement shows up as a new, unauthorized switch, and all port settings still belong to the old serial."}
 hints:
   - "`execute switch-controller get-conn-status`: the new serial is Discovered, the old one is gone."
   - "Authorize the new serial and set port1 and port2 to SCANNERS under it (the FortiLink Guide also documents `execute replace-device fortiswitch <old> <new>`, which moves the configuration for you)."

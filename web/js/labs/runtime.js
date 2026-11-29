@@ -3,6 +3,7 @@ import { Lab } from "./sim.js";
 import "./diag.js";
 import "./vpn.js";
 import "./sdwan.js";
+import "./routediag.js";
 import "./ha.js";
 import "./utm.js";
 import "./ips.js";

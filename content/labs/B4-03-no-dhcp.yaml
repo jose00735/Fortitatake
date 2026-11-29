@@ -38,7 +38,7 @@ checks:
   - text: "RECEPCION browses the Internet"
     probe: {from: RECEPCION, to: www.google.com, proto: tcp, port: 443}
   - text: "Root cause"
-    answer: {accept: ["~range|ip-range|gateway|10\\.10\\.10|old|subnet"], hint: "`show system dhcp server`: compare it with the interface IP.", why: "The DHCP range and gateway still pointed at 10.10.10.0/24, outside the interface's new subnet, so the server offered nothing."}
+    answer: {choices: ["The DHCP range and gateway still pointed at the old 10.10.10.0/24, outside the interface's new subnet", "The DHCP lease time was set to zero, so leases expire instantly", "DHCP needs a firewall policy from the LAN to the FortiGate to be answered", "The DNS server option was missing, so clients rejected the offer"], accept: ["~range|ip-range|gateway|10\\.10\\.10|old|subnet"], hint: "`show system dhcp server`: compare it with the interface IP.", why: "The DHCP range and gateway still pointed at 10.10.10.0/24, outside the interface's new subnet, so the server offered nothing."}
 hints:
   - "`show system dhcp server` and `show system interface internal`."
   - "Update default-gateway and the ip-range (start-ip, end-ip) to 10.10.20.x."

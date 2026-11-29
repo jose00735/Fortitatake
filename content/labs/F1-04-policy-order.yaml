@@ -45,7 +45,7 @@ checks:
   - text: "Proved the match with a lookup or a debug"
     ran: {dev: FGT-SR, cmd: "iprope lookup|debug flow", fail: "Show evidence first: `diagnose firewall iprope lookup <src> <sport> 52.10.20.30 3389 tcp internal`."}
   - text: "Why didn't the block work?"
-    answer: {accept: ["~first|order|above|top|before|matched policy 1|policy 1"], hint: "Which policy did the lookup return?", why: "Policy 1 accepts ALL from LAN-Staff and sits above policy 4; FortiOS stops at the first match."}
+    answer: {choices: ["Policy 1 accepts everything from LAN-Staff and sits above the block; the first match wins", "The block policy needs logging enabled before it takes effect", "Deny policies only apply to new sessions after a reboot", "The block policy's schedule is set to 'none' by default"], accept: ["~first|order|above|top|before|matched policy 1|policy 1"], hint: "Which policy did the lookup return?", why: "Policy 1 accepts ALL from LAN-Staff and sits above policy 4; FortiOS stops at the first match."}
 hints:
   - "`diagnose firewall iprope lookup 10.10.10.101 50000 52.10.20.30 3389 tcp internal` tells you the winning policy."
   - "Use `move 4 before 1` inside `config firewall policy`."

@@ -283,6 +283,13 @@ label.field { display: grid; gap: 4px; font-weight: 600; font-size: .9rem; }
 .next-chip.out { opacity: 0; }
 .next-chip.r1 { border-left-color: var(--bad); } .next-chip.r2 { border-left-color: var(--warn); } .next-chip.r4 { border-left-color: var(--focus); }
 .next-chip span { color: var(--ink-2); }
+/* Lab questions as multiple choice */
+.lr-mc { border: 0; padding: 0; margin: 0; display: grid; gap: 6px; }
+.lr-mc legend { font-weight: 600; margin-bottom: 6px; padding: 0; }
+.lr-opt { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; font-size: .88rem; line-height: 1.4; }
+.lr-opt input { margin-top: 3px; flex: none; }
+.lr-opt:has(input:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.lr-opt:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
 /* Review: focus on a kind of item or a topic */
 .rv-focus { display: grid; gap: 10px; margin-bottom: 14px; }
 .rv-kinds { display: flex; flex-wrap: wrap; gap: 6px; }

@@ -45,7 +45,7 @@ checks:
   - text: "Only one default route, via 200.31.30.1"
     route: {dev: FGT-BOG, dst: 0.0.0.0/0, via: 200.31.30.1}
   - text: "Root cause"
-    answer: {accept: ["~gateway|route|200\\.31\\.20\\.1|next.?hop|old"], hint: "`get router info routing-table all`: where does the default route point?", why: "The static default route still pointed to the old gateway 200.31.20.1, which isn't on the new 200.31.30.0/29 subnet, so FortiOS kept it inactive and HQ had no default route."}
+    answer: {choices: ["The default route still pointed at the old gateway, not on the new /29, so it stayed inactive", "The ISP's new circuit needs PPPoE instead of a static IP", "The outbound policy lost NAT after the re-addressing", "The new subnet overlaps the LAN, so FortiOS rejected it"], accept: ["~gateway|route|200\\.31\\.20\\.1|next.?hop|old"], hint: "`get router info routing-table all`: where does the default route point?", why: "The static default route still pointed to the old gateway 200.31.20.1, which isn't on the new 200.31.30.0/29 subnet, so FortiOS kept it inactive and HQ had no default route."}
 hints:
   - "`get router info routing-table all` has no default route; `get router info routing-table database` shows why."
   - "Edit static route 1 and set gateway 200.31.30.1."

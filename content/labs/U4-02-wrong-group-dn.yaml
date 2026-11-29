@@ -61,7 +61,7 @@ checks:
   - text: "mrojas (Staff) still can't"
     probe: {from: HQ-PC, to: 10.20.40.20, proto: tcp, port: 443, as: [mrojas, Andes.Ops26], expect: fail}
   - text: "Root cause"
-    answer: {accept: ["~group|dn|match|ou="], sample: "The group match points at CN=Finance,OU=Staff instead of the real DN CN=Finance,OU=Groups", hint: "Compare the memberOf values the DC returns with the group-name in Finance-FW.", why: "The match entry compares full DNs. CN=Finance,OU=Staff doesn't exist, so Juan authenticates but never qualifies for Finance-FW, and the ERP policy doesn't match his traffic."}
+    answer: {choices: ["The group's match entry uses a DN that doesn't exist (OU=Staff), so the user never qualifies for the group", "The user's password is wrong, so authentication fails", "The policy uses the local group instead of the LDAP server", "The LDAP server times out because of the firewall between them"], accept: ["~group|dn|match|ou="], sample: "The group match points at CN=Finance,OU=Staff instead of the real DN CN=Finance,OU=Groups", hint: "Compare the memberOf values the DC returns with the group-name in Finance-FW.", why: "The match entry compares full DNs. CN=Finance,OU=Staff doesn't exist, so Juan authenticates but never qualifies for Finance-FW, and the ERP policy doesn't match his traffic."}
 hints:
   - "`diagnose test authserver ldap DC-LDAP jperez Andes.Fin26` lists Juan's real group DNs. Compare them with `show user group Finance-FW`."
   - "Fix the match: `config user group` / `edit Finance-FW` / `config match` / `edit 1` / `set group-name \"CN=Finance,OU=Groups,DC=andes,DC=local\"`."

@@ -77,7 +77,7 @@ for (const def of labs) {
   for (let i = 0; i < def.parts.length; i++) {
     const p = def.parts[i];
     run.goto(i);
-    for (const c of p.checks) if (c.answer) run.answers[c.id] = c.answer.sample || String([].concat(c.answer.accept)[0]).replace(/^~/, "").split("|")[0].replace(/\.\?|\.\*|\.\+/g, "").replace(/[\\^$()]/g, "");
+    for (const c of p.checks) if (c.answer) run.answers[c.id] = c.answer.choices ? c.answer.choices[0] : c.answer.sample || String([].concat(c.answer.accept)[0]).replace(/^~/, "").split("|")[0].replace(/\.\?|\.\*|\.\+/g, "").replace(/[\\^$()]/g, "");
     const before = await runChecksReal(run.lab, p.checks, run.answers, real);
     for (const r of before) if (r.disagree) { disagreements++; console.log(`  ≠ ${def.id}/${p.id} before: ${r.text}\n      kernel: ${r.detail}\n      sim:    ${r.simDetail}`); }
     run.applySolution(p);

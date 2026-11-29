@@ -41,7 +41,7 @@ checks:
   - text: "Execution Prevention stays in prevention mode"
     edr: {dev: FEDR-01, policy: Execution Prevention, mode: Prevention}
   - text: "Root cause"
-    answer: {accept: ["~unconfirmed|temp|signed|vendor|false positive"], sample: "A signed vendor updater running from a Temp folder triggers the Unconfirmed Executable rule: a false positive", hint: "Who signed it, where does it run from, and which rule fired?", why: "The updater is signed by the ERP vendor and launched by their service, but it runs from a Temp path that the rule treats as suspicious. An exception for that process and rule fixes it; simulation mode would remove protection for everything."}
+    answer: {choices: ["The vendor's signed updater runs from a Temp path the rule treats as suspicious: a false positive to except", "The updater is malware disguised as the ERP vendor's tool", "The collector is out of date and misclassifies every signed file", "The ERP server's policy is in Simulation, so it should be ignored"], accept: ["~unconfirmed|temp|signed|vendor|false positive"], sample: "A signed vendor updater running from a Temp folder triggers the Unconfirmed Executable rule: a false positive", hint: "Who signed it, where does it run from, and which rule fired?", why: "The updater is signed by the ERP vendor and launched by their service, but it runs from a Temp path that the rule treats as suspicious. An exception for that process and rule fixes it; simulation mode would remove protection for everything."}
 hints:
   - "`events`, `event <id>`, `forensics <id>`: parent ErpUpdateSvc.exe, signed by the vendor."
   - "`exception <id>` creates a process + rule exception; optionally `classify <id> likely-safe`."

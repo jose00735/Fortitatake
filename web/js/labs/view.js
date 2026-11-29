@@ -15,7 +15,7 @@ import { RealNet, portalFor } from "./real.js";
 import { RealLogs } from "./reallog.js";
 import { realHostCmd, realRouterCmd, realResolve } from "./realcli.js";
 import { parseRemoteCmd, connectError, connectedLines, passPrompt, closedLine, ServerSession } from "./remote.js";
-import { parseTcpdump, parseSnifferCmd, safeFilter, snifferHeader, snifferLine, localStamp, fortiPing, traceRules, FlowTrace, parseConntrack, formatSessions, formatRoutes, routeHelpers } from "./realdiag.js";
+import { parseTcpdump, parseSnifferCmd, safeFilter, snifferHeader, snifferLine, localStamp, fortiPing, traceRules, FlowTrace, parseConntrack, formatSessions, formatRoutes, formatKernel, routeHelpers } from "./realdiag.js";
 import { intToIp, ipToInt, isIp, network } from "./net.js";
 import { api } from "../core.js";
 import { drawTopology } from "./topo.js";
@@ -267,6 +267,25 @@ function mount(main, run, opts = {}) {
     store(run, k);
     paint(); topo();
   };
+  // a pasted config runs line by line, as a terminal would: the first line joins what's already typed
+  inp.addEventListener("paste", (e) => {
+    const text = (e.clipboardData || window.clipboardData).getData("text");
+    if (!/[\r\n]/.test(text)) return;
+    e.preventDefault();
+    const lines = text.replace(/\r\n?/g, "\n").split("\n");
+    lines[0] = inp.value + lines[0];
+    if (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+    inp.value = "";
+    const dev = ui.dev;
+    let n = 0;
+    const next = () => {
+      if (ui.dev !== dev || n >= lines.length || document.querySelector(".lr-editor")) return; // switched device, done, or an editor opened
+      const l = lines[n++];
+      if (l.trim()) exec(l.replace(/\s+$/, ""));
+      setTimeout(next, 15);
+    };
+    next();
+  });
   inp.addEventListener("keydown", (e) => {
     const dev = run.device(ui.dev);
     const isFgt = dev instanceof FortiGate && !shOn(ui.dev) && !ui.rem[ui.dev];
@@ -307,6 +326,12 @@ function mount(main, run, opts = {}) {
   }));
   out.addEventListener("click", () => { if (!window.getSelection().toString()) inp.focus(); });
 
+  // a multiple-choice question: the choices in an order fixed per question (the right one isn't always first)
+  const choiceHtml = (c, cur) => {
+    let h = 0; for (const ch of String(c.id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    const order = c.answer.choices.map((t, i) => ({ t, k: ((h ^ (i * 2654435761)) >>> 0) % 1000 + i / 10 })).sort((a, b) => a.k - b.k).map((x) => x.t);
+    return `<fieldset class="lr-mc"><legend class="small">${inline(c.text)}</legend>${order.map((t) => `<label class="lr-opt"><input type="radio" data-choice name="mc-${esc(c.id)}" value="${esc(t)}"${cur === t ? " checked" : ""}><span>${inline(t)}</span></label>`).join("")}</fieldset>`;
+  };
   // ----- ticket side -----
   const side = $(".lr-side", el);
   const renderSide = (results, note) => {
@@ -322,7 +347,7 @@ function mount(main, run, opts = {}) {
         ${p.brief ? `<div class="md small">${md(p.brief)}</div>` : ""}
         <b class="small">Tasks</b>
         <ul class="small lr-tasks">${(p.tasks || []).map((t) => `<li>${inline(t)}</li>`).join("")}</ul>
-        ${answers.length ? `<div class="stack">${answers.map((c) => `<label class="field small">${inline(c.text)}<input data-ans="${esc(c.id)}" value="${esc(run.answers[c.id] || "")}" autocomplete="off"></label>`).join("")}</div>` : ""}
+        ${answers.length ? `<div class="stack">${answers.map((c) => c.answer.choices ? choiceHtml(c, run.answers[c.id]) : `<label class="field small">${inline(c.text)}<input data-ans="${esc(c.id)}" value="${esc(run.answers[c.id] || "")}" autocomplete="off"></label>`).join("")}</div>` : ""}
         <div class="row" style="margin-top:12px">
           <button class="primary" data-check>Check</button>
           ${run.exam ? "" : `<button data-hint ${shown >= (p.hints || []).length ? "disabled" : ""}>Hint (${(p.hints || []).length - shown} left)</button>`}
@@ -335,6 +360,7 @@ function mount(main, run, opts = {}) {
         ${run.passed.has(p.id) ? `<div class="call why md"><b>Why it works</b>${md(p.explain || "")}</div>${emb ? `<button class="primary" data-cont>Continue</button>` : run.part < run.parts.length - 1 ? `<button class="primary" data-next>Next part →</button>` : ""}` : ""}
       </section>`;
     $$("[data-ans]", side).forEach((i) => (i.oninput = () => { run.answers[i.dataset.ans] = i.value; store(run, k); }));
+    $$("[data-choice]", side).forEach((i) => (i.onchange = () => { run.answers[i.name.slice(3)] = i.value; store(run, k); }));
     $("[data-check]", side).onclick = doCheck;
     const hb = $("[data-hint]", side); if (hb) hb.onclick = () => { run.hint(p.id); store(run, k); renderSide(); };
     const rv = $("[data-reveal]", side);
@@ -366,7 +392,11 @@ function mount(main, run, opts = {}) {
   const setLive = (st, msg) => {
     live.state = st;
     const l = $("[data-live]", el);
-    if (l) { l.textContent = { boot: "starting…", apply: "applying…", live: "live", sim: "simulator only", off: "", err: "offline (hover for why; retrying in 30 s)" }[st] || ""; l.dataset.st = st; l.title = msg || ""; }
+    if (l) {
+      l.textContent = { boot: "starting…", apply: "applying…", live: "live", sim: "simulator only", off: "", err: "offline (hover for why; retrying in 30 s)" }[st] || ""; l.dataset.st = st; l.title = msg || "";
+      // a failure leaves a debug report on the OS screen
+      if (st === "err") l.insertAdjacentHTML("beforeend", ` · <a href="#/engine" title="FortiTatake wrote a debug report about this failure on the OS screen">debug report</a>`);
+    }
     const was = live.shown;
     live.shown = st === "live" || st === "apply";
     if (!live.shown && run.lab.realLog) { run.lab.realLog.stop(); run.lab.realLog = null; }
@@ -1377,7 +1407,8 @@ function mount(main, run, opts = {}) {
     const pg = /^\s*exec(?:u|ut|ute)?\s+ping\s+(\S+)\s*$/i.exec(line);
     const sl = /^\s*diag(?:n|no|nos|nose)?\s+sys(?:t|te|tem)?\s+session\s+(list|clear)\s*$/i.exec(line);
     const rt = /^\s*get\s+router\s+info\s+routing-table(?:\s+all)?\s*$/i.exec(line);
-    if (sl || rt) {
+    const kr = /^\s*(?:get\s+router\s+info\s+kernel|diag(?:n|no|nos|nose)?\s+ip\s+route\s+list)\s*$/i.exec(line);
+    if (sl || rt || kr) {
       print(dev, run.prompt(dev) + line);
       run.exec(dev, line); // history for the checks; the output below comes from the kernel
       run.drain();
@@ -1391,6 +1422,10 @@ function mount(main, run, opts = {}) {
             const r = await realCall({ op: "ns.exec", ns: dev, argv: ["conntrack", "-L", "-o", "id"] });
             const f = (fg.dbg && fg.dbg.sessFilter) || {};
             print(dev, formatSessions(parseConntrack(r.stdout || ""), { ...h, age: (x) => Math.max(1, (x.proto === 6 ? 3600 : x.proto === 17 ? 180 : 10) - x.expire) }, f));
+          } else if (kr) {
+            // the FIB the kernel really forwards with in this FortiGate's namespace
+            const r = await realCall({ op: "ns.exec", ns: dev, argv: ["ip", "-j", "route", "show", "table", "all"] });
+            print(dev, formatKernel(JSON.parse(r.stdout || "[]"), run.lab.fgtIntfs(fg).map((i) => i.name)));
           } else {
             const r = await realCall({ op: "ns.exec", ns: dev, argv: ["ip", "-j", "route", "show"] });
             const { active } = run.lab.fgtRoutes(fg);

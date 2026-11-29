@@ -41,7 +41,7 @@ checks:
   - text: "HOME-PC reaches the portal on 203.0.113.5"
     probe: {from: HOME-PC, to: citas.clinicasanrafael.co, proto: tcp, port: 443, dnat: 192.168.50.10}
   - text: "Root cause"
-    answer: {accept: ["~arp"], hint: "How does Claro's router find which device owns 203.0.113.5 on the WAN segment?", why: "arp-reply was disabled on the VIP, so the FortiGate never answered ARP for 203.0.113.5 and Claro's router couldn't deliver the packets."}
+    answer: {choices: ["arp-reply was disabled on the VIP, so nothing answered ARP for 203.0.113.5", "The VIP's mapped port didn't match the external port", "The upstream router had a stale route to the old public block", "The policy to the VIP was set to deny by a later rule"], accept: ["~arp"], hint: "How does Claro's router find which device owns 203.0.113.5 on the WAN segment?", why: "arp-reply was disabled on the VIP, so the FortiGate never answered ARP for 203.0.113.5 and Claro's router couldn't deliver the packets."}
 hints:
   - "The ISP router reaches addresses in its connected /28 by ARP. Debug flow on the FortiGate shows nothing: the packet never arrives."
   - "`show firewall vip VIP-CITAS-NEW`: look at arp-reply."

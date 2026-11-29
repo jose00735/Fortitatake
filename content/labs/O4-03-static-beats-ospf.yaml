@@ -67,7 +67,7 @@ checks:
   - text: "HQ-PC opens the recorder"
     probe: {from: HQ-PC, to: 10.20.70.10, proto: tcp, port: 443}
   - text: "Root cause"
-    answer: {accept: ["~static|distance|old|leftover"], sample: "A leftover static route to 10.20.70.0/24 (distance 10) wins over the OSPF route (110)", hint: "Two sources know 10.20.70.0/24. Which one wins, and why?", why: "Same prefix length, so administrative distance decides: static 10 beats OSPF 110. The old static route to the retired camera switch still points at 10.20.10.254, which no longer exists."}
+    answer: {choices: ["An old static route (distance 10) beats OSPF (110) for the same prefix and points at a dead next hop", "OSPF chose a longer path because of a higher interface cost", "The OSPF route is filtered by a distribute-list", "The prefix is learned from two areas and the inter-area route loses"], accept: ["~static|distance|old|leftover"], sample: "A leftover static route to 10.20.70.0/24 (distance 10) wins over the OSPF route (110)", hint: "Two sources know 10.20.70.0/24. Which one wins, and why?", why: "Same prefix length, so administrative distance decides: static 10 beats OSPF 110. The old static route to the retired camera switch still points at 10.20.10.254, which no longer exists."}
 hints:
   - "`get router info routing-table database` lists both routes; the one marked active has the lower distance."
   - "`config router static` / `delete 5`."

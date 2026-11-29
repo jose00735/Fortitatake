@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"time"
@@ -126,6 +127,7 @@ func (m *Manager) labCall(w http.ResponseWriter, r *http.Request) {
 				m.lab = nil
 			}
 			m.labMu.Unlock()
+			go m.DebugReport(fmt.Sprintf("the lab VM stopped during %s", op))
 		}
 		writeJSON(w, 200, map[string]any{"ok": false, "err": err.Error()})
 		return

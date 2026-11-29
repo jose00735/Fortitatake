@@ -79,7 +79,7 @@ parts:
       - text: "From which IP and machine?"
         answer: {accept: ["~10\\.20\\.10\\.66"], sample: "10.20.10.66 (LT-CONTRATISTA)", hint: "srcIpAddr and hostName in the events.", why: "The contractor laptop LT-CONTRATISTA on the HQ LAN."}
       - text: "What did the attacker do four minutes later, and why does it matter?"
-        answer: {accept: ["~psexe|service|7045|lateral"], sample: "Installed the PSEXESVC service (event 7045): remote execution with PsExec, a sign of lateral movement", hint: "Search all events from that source after the success.", why: "PSEXESVC is the service PsExec installs to run commands remotely. Its rule is disabled by default, so only the analytics search shows it."}
+        answer: {choices: ["Installed PSEXESVC, PsExec's remote-execution service: lateral movement, and its rule is off by default", "Cleared the Security event log to hide the logon", "Created a scheduled task to keep a reverse shell alive", "Changed jperez's password to lock the real user out"], accept: ["~psexe|service|7045|lateral"], sample: "Installed the PSEXESVC service (event 7045): remote execution with PsExec, a sign of lateral movement", hint: "Search all events from that source after the success.", why: "PSEXESVC is the service PsExec installs to run commands remotely. Its rule is disabled by default, so only the analytics search shows it."}
     hints:
       - "`incidents`, then `incident <id>` for the HIGH one. `incident <id> assign <your name>`."
       - "`analytics srcIpAddr=10.20.10.66` shows every event from the laptop, in order."

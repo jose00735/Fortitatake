@@ -56,7 +56,7 @@ checks:
   - text: "Cali reaches the ERP"
     probe: {from: CLO-PC, to: 10.20.10.20, proto: tcp, port: 443}
   - text: "Root cause"
-    answer: {accept: ["~64060|remote-as|peer as|bad peer|typo"], sample: "remote-as typed as 64060 instead of 64600: the OPEN is rejected (Bad Peer AS)", hint: "Compare the AS the FortiGate expects with the one in the carrier's OPEN.", why: "Each side checks the AS in the other's OPEN message against its configured remote-as. 64060 ≠ 64600, so the FortiGate sends a NOTIFICATION (Bad Peer AS) and the session falls back to Idle."}
+    answer: {choices: ["The remote-as was mistyped (64060 vs 64600), so the OPEN fails with Bad Peer AS", "TCP 179 is blocked by the local-in policy", "The router IDs are identical, so the session is rejected", "ebgp-multihop is needed because the peer is two hops away"], accept: ["~64060|remote-as|peer as|bad peer|typo"], sample: "remote-as typed as 64060 instead of 64600: the OPEN is rejected (Bad Peer AS)", hint: "Compare the AS the FortiGate expects with the one in the carrier's OPEN.", why: "Each side checks the AS in the other's OPEN message against its configured remote-as. 64060 ≠ 64600, so the FortiGate sends a NOTIFICATION (Bad Peer AS) and the session falls back to Idle."}
 hints:
   - "`get router info bgp neighbors` on FGT-CLO shows the last error."
   - "`config router bgp` / `config neighbor` / `edit 10.255.0.5` / `set remote-as 64600`."

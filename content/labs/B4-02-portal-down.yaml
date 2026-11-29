@@ -32,7 +32,7 @@ checks:
   - text: "Ran a debug flow"
     ran: {dev: FGT-SR, cmd: "debug flow", fail: "Show the evidence with debug flow before changing anything."}
   - text: "Root cause"
-    answer: {accept: ["~extintf|wan2|interface|external interface"], hint: "Compare the interface the packet arrives on with the VIP's external interface.", why: "The VIP was bound to wan2, so packets arriving on wan1 never matched it and were treated as traffic to the FortiGate itself (local-in), where HTTPS isn't allowed."}
+    answer: {choices: ["The VIP was bound to wan2, so traffic arriving on wan1 never matched it and hit local-in instead", "The policy to the VIP was missing NAT, so the server's replies went out the wrong link", "The server's default gateway points at the old firewall", "HTTPS admin access on wan1 takes priority over any VIP on port 443"], accept: ["~extintf|wan2|interface|external interface"], hint: "Compare the interface the packet arrives on with the VIP's external interface.", why: "The VIP was bound to wan2, so packets arriving on wan1 never matched it and were treated as traffic to the FortiGate itself (local-in), where HTTPS isn't allowed."}
 hints:
   - "Debug flow shows `ret-no-match` in the DNAT check, then a route to the FortiGate itself."
   - "`show firewall vip VIP-CITAS-443`: which extintf?"

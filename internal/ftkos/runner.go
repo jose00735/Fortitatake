@@ -134,7 +134,16 @@ func qemuArgs(arch, build, accel string, port, memMB int) []string {
 }
 
 // Boot starts QEMU with the best accelerator that works and connects to the agent.
-func (m *Manager) Boot(ctx context.Context, memMB int) (*VM, error) {
+func (m *Manager) Boot(ctx context.Context, memMB int) (vm *VM, err error) {
+	defer func() {
+		if err != nil && ctx.Err() == nil {
+			m.DebugReport("FortiTatake OS didn't boot: " + err.Error())
+		}
+	}()
+	return m.boot(ctx, memMB)
+}
+
+func (m *Manager) boot(ctx context.Context, memMB int) (*VM, error) {
 	qemu := m.qemuPath()
 	if qemu == "" {
 		return nil, errors.New("QEMU isn't installed with this copy of FortiTatake")
@@ -169,6 +178,7 @@ func (m *Manager) Boot(ctx context.Context, memMB int) (*VM, error) {
 			if err == nil {
 				return vm, nil
 			}
+			m.keepConsole(acc, build)
 			last = err
 			if ctx.Err() != nil {
 				return nil, err

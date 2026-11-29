@@ -92,7 +92,7 @@ parts:
       - text: "FGT-CLO is synchronized"
         fmg: {dev: FMG-BOG, device: FGT-CLO, status: synchronized}
       - text: "What status did FortiManager show before you acted?"
-        answer: {accept: ["~out of sync|out-of-sync|modified|conflict"], hint: "Run devices on FMG-BOG.", why: "Out of sync: the device was changed outside the FortiManager."}
+        answer: {choices: ["Out of sync: the device was changed outside FortiManager", "Synchronized: FortiManager imports local changes automatically", "Pending install: the policy package had unsaved edits", "Unregistered: the device lost its FGFM tunnel"], accept: ["~out of sync|out-of-sync|modified|conflict"], hint: "Run devices on FMG-BOG.", why: "Out of sync: the device was changed outside the FortiManager."}
     hints:
       - "`devices` shows the config status. `retrieve FGT-CLO-BR` makes the device's running config the latest revision."
       - "Then `dbconsole FGT-CLO-BR` / `config firewall policy` / `delete 9` / `end` / `exit`, and install."

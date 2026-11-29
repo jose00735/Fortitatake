@@ -17,7 +17,7 @@ import (
 	"github.com/jose00735/fortitatake/internal/store"
 )
 
-var version = "v0.17.3"
+var version = "v0.18.0"
 
 //go:embed web
 var webFS embed.FS

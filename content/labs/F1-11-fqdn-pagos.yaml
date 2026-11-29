@@ -51,7 +51,7 @@ checks:
   - text: "Ran a debug flow"
     ran: {dev: FGT-MAC, cmd: "debug flow", fail: "Collect evidence: `diagnose debug flow filter addr 190.85.33.77`, `diagnose debug enable`, `diagnose debug flow trace start 10`, then pay from POS-01."}
   - text: "Root cause in one line"
-    answer: {accept: ["~ip|address|fqdn|hard.?coded|dns"], hint: "Compare `nslookup api.pagos.co` on POS-01 with the address object in policy 1.", why: "The policy allowed the old IP 190.85.33.10; the processor now resolves to 190.85.33.77, so POS traffic fell to the implicit deny."}
+    answer: {choices: ["The policy allowed the processor's old IP; it now resolves to a new address, so traffic hit the implicit deny", "The payment processor changed its port from 443 to 8443", "The SNAT pool ran out of addresses for the POS terminals", "The SSL inspection profile broke the processor's certificate pinning"], accept: ["~ip|address|fqdn|hard.?coded|dns"], hint: "Compare `nslookup api.pagos.co` on POS-01 with the address object in policy 1.", why: "The policy allowed the old IP 190.85.33.10; the processor now resolves to 190.85.33.77, so POS traffic fell to the implicit deny."}
 hints:
   - "On POS-01, `nslookup api.pagos.co`. Then `show firewall address PAGOS-IP` on the FortiGate."
   - "Create PAGOS-API as `set type fqdn` / `set fqdn api.pagos.co` and put it in policy 1 instead of PAGOS-IP."

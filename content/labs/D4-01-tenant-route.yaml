@@ -129,7 +129,7 @@ checks:
   - text: "Naviera still browses"
     probe: {from: A-PC, to: www.google.com, proto: tcp, port: 443}
   - text: "Root cause"
-    answer: {accept: ["~10\\.255\\.1\\.1|gateway|next hop|static|clon|copied"], sample: "SALUD's default route points to 10.255.1.1 (Naviera's link) instead of 10.255.2.1", hint: "What's the next hop of SALUD's default route, and is it on SALUD's link subnet?", why: "The cloned route kept Naviera's gateway, 10.255.1.1, which isn't on vlSAL1's subnet (10.255.2.0/30). The route can't resolve, so SALUD has no usable default route."}
+    answer: {choices: ["The cloned route kept Naviera's gateway, 10.255.1.1, which isn't on vlSAL1's subnet", "The VDOM link interfaces were never brought up", "SALUD's outbound policy lacks NAT", "The inter-VDOM link needs a /31 instead of a /30"], accept: ["~10\\.255\\.1\\.1|gateway|next hop|static|clon|copied"], sample: "SALUD's default route points to 10.255.1.1 (Naviera's link) instead of 10.255.2.1", hint: "What's the next hop of SALUD's default route, and is it on SALUD's link subnet?", why: "The cloned route kept Naviera's gateway, 10.255.1.1, which isn't on vlSAL1's subnet (10.255.2.0/30). The route can't resolve, so SALUD has no usable default route."}
 hints:
   - "`config vdom` / `edit SALUD` / `get router info routing-table all`: the default route is missing from the active table. Why? Look at `show router static`."
   - "In SALUD: `config router static` / `edit 1` / `set gateway 10.255.2.1`."

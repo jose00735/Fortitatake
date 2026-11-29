@@ -94,7 +94,7 @@ checks:
   - text: "HQ-PC reaches CLO-PC"
     probe: {from: HQ-PC, to: 10.30.0.20}
   - text: "Root cause"
-    answer: {accept: ["~reverse|rpf|route back|return route|no route|anti.?spoof"], hint: "Read the debug flow's last line on FGT-BOG.", why: "FGT-BOG had no route to 10.30.0.0/24 through port3, so the reverse path check dropped Cali's packets on arrival."}
+    answer: {choices: ["FGT-BOG had no route back to 10.30.0.0/24 via port3, so the reverse-path check dropped Cali's packets", "The MPLS carrier filters ICMP between the two sites", "Asymmetric routing made the session table time out after 30 seconds", "Cali's LAN overlaps HQ's subnet, so replies stayed local"], accept: ["~reverse|rpf|route back|return route|no route|anti.?spoof"], hint: "Read the debug flow's last line on FGT-BOG.", why: "FGT-BOG had no route to 10.30.0.0/24 through port3, so the reverse path check dropped Cali's packets on arrival."}
 hints:
   - "On FGT-BOG: `diagnose debug flow filter addr 10.30.0.20`, `diagnose debug enable`, `diagnose debug flow trace start 10`. Then test from CLO-PC."
   - "`reverse path check fail, drop` means: no route back to the source through the interface it came in on."

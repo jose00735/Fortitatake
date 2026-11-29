@@ -67,7 +67,7 @@ checks:
   - text: "HQ-PC reaches the camera recorder"
     probe: {from: HQ-PC, to: 10.20.70.10, proto: tcp, port: 443}
   - text: "Root cause"
-    answer: {accept: ["~hello|dead|timer|interval"], sample: "Hello/dead intervals 2/8 on the FortiGate vs 10/40 on the switch", hint: "What must match in every hello for two routers to even list each other?", why: "Hello and dead intervals are carried in each hello and must match; otherwise the hello is discarded and the neighbor never appears. Fast failover is better done with BFD than by shrinking timers on one side."}
+    answer: {choices: ["The hello and dead intervals don't match, so each side discards the other's hellos", "The OSPF authentication keys don't match", "The neighbors are in different areas, so they form only a one-way adjacency", "Passive-interface was enabled on the link"], accept: ["~hello|dead|timer|interval"], sample: "Hello/dead intervals 2/8 on the FortiGate vs 10/40 on the switch", hint: "What must match in every hello for two routers to even list each other?", why: "Hello and dead intervals are carried in each hello and must match; otherwise the hello is discarded and the neighbor never appears. Fast failover is better done with BFD than by shrinking timers on one side."}
 hints:
   - "`get router info ospf interface port5` shows the timers; the switch uses 10/40."
   - "`config router ospf` / `config ospf-interface` / `edit CORE` / `set hello-interval 10` / `set dead-interval 40` (or unset both for the defaults)."

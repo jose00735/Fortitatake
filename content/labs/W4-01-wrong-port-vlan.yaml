@@ -81,7 +81,7 @@ checks:
   - text: "SCAN-03 opens the ERP"
     probe: {from: SCAN-03, to: 10.20.10.20, proto: tcp, port: 443}
   - text: "Root cause"
-    answer: {accept: ["~vlan|native|port3|fortilink|10\\.255"], sample: "port3 has no VLAN set, so it's in the FortiLink native VLAN and gets a 10.255.1.x management address", hint: "Which subnet is SCAN-03's address in?", why: "Ports without a VLAN stay in the FortiLink native VLAN. SCAN-03 got a management-network address from the FortiLink DHCP scope, where no policy allows the ERP."}
+    answer: {choices: ["Port3 had no VLAN assigned, so it stayed in the FortiLink native VLAN and got a management address", "The scanner's MAC was quarantined by NAC after the move", "PoE on port3 was disabled, so the scanner kept rebooting", "The ERP policy only allows TCP, and the scanner speaks UDP"], accept: ["~vlan|native|port3|fortilink|10\\.255"], sample: "port3 has no VLAN set, so it's in the FortiLink native VLAN and gets a 10.255.1.x management address", hint: "Which subnet is SCAN-03's address in?", why: "Ports without a VLAN stay in the FortiLink native VLAN. SCAN-03 got a management-network address from the FortiLink DHCP scope, where no policy allows the ERP."}
 hints:
   - "SCAN-03 has a 10.255.1.x address: that's the FortiLink subnet, not SCANNERS."
   - "`config switch-controller managed-switch` / `edit S148FFTF26000417` / `config ports` / `edit port3` / `set vlan SCANNERS`."

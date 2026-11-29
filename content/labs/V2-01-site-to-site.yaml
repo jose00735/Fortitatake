@@ -197,7 +197,7 @@ parts:
       - text: "Traffic still flows while the tunnel is up"
         probe: {from: CLO-PC, to: 10.20.10.20, proto: tcp, port: 443}
       - text: "If VPN-BOG drops, which route does FGT-CLO use for 10.20.10.20?"
-        answer: {accept: ["~blackhole|null|254"], hint: "A route through a down tunnel leaves the table. What's left with the next-best distance?", why: "The blackhole (distance 254) takes over, so the traffic is dropped instead of leaking out wan1 in clear text."}
+        answer: {choices: ["The blackhole route (distance 254), so the traffic is dropped instead of leaking out wan1", "The default route via wan1, so it goes out in clear text", "No route at all: the FortiGate answers with ICMP unreachable from VPN-BOG", "The connected route of the tunnel interface, which stays up"], accept: ["~blackhole|null|254"], hint: "A route through a down tunnel leaves the table. What's left with the next-best distance?", why: "The blackhole (distance 254) takes over, so the traffic is dropped instead of leaking out wan1 in clear text."}
     hints:
       - "Think about what's left in the routing table once the tunnel's route disappears."
       - "`set blackhole enable` and `set distance 254` in a new static route; no device or gateway."

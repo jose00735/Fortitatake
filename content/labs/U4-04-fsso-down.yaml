@@ -59,7 +59,7 @@ checks:
   - text: "jperez on FIN-PC reaches the ERP"
     probe: {from: FIN-PC, to: 10.20.40.20, proto: tcp, port: 443, fresh: true}
   - text: "Root cause"
-    answer: {accept: ["~password|agent|collector"], sample: "The reinstalled collector agent has a new password; the FortiGate still uses the old one, so FSSO is disconnected", hint: "What does server-status say about CA-DC01?", why: "The FortiGate authenticates to the collector agent with a shared password. The reinstall set a new one, the connection fails, the logon list is empty, and no traffic matches the FSSO group."}
+    answer: {choices: ["The collector agent's password changed on reinstall, so the FortiGate can't connect and gets no logons", "The DC agent isn't installed on the new domain controller", "The FSSO group was removed from the policy", "Port 8000 is blocked between the FortiGate and the server"], accept: ["~password|agent|collector"], sample: "The reinstalled collector agent has a new password; the FortiGate still uses the old one, so FSSO is disconnected", hint: "What does server-status say about CA-DC01?", why: "The FortiGate authenticates to the collector agent with a shared password. The reinstall set a new one, the connection fails, the logon list is empty, and no traffic matches the FSSO group."}
 hints:
   - "`diagnose debug authd fsso server-status` shows CA-DC01 disconnected, and the logon list is empty."
   - "`config user fsso` / `edit CA-DC01` / `set password FSSO-Andes-2027`."

@@ -31,7 +31,7 @@ checks:
   - text: "POS-01 reaches api.pagos.co"
     probe: {from: POS-01, to: api.pagos.co, proto: tcp, port: 443}
   - text: "Root cause"
-    answer: {accept: ["~vlan.?id|vlan 21|21|tag"], hint: "Compare `show system interface POS` with the switch's VLAN.", why: "The POS interface was tagged VLAN 21 while the switch sends VLAN 20, so the terminals' DHCP requests never reached it."}
+    answer: {choices: ["The POS interface was tagged VLAN 21 while the switch sends VLAN 20", "The DHCP server on the POS interface ran out of leases", "The switch port was in access mode instead of trunk for the POS VLAN", "Spanning tree blocked the uplink after the change"], accept: ["~vlan.?id|vlan 21|21|tag"], hint: "Compare `show system interface POS` with the switch's VLAN.", why: "The POS interface was tagged VLAN 21 while the switch sends VLAN 20, so the terminals' DHCP requests never reached it."}
 hints:
   - "The DHCP server and the IP are fine. What makes the FortiGate *receive* the terminal's frames?"
   - "`show system interface POS`: look at vlanid."

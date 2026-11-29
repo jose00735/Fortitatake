@@ -69,7 +69,7 @@ parts:
       - text: "Isolated FIN-PC can't reach the Internet"
         probe: {from: FIN-PC, to: www.google.com, proto: tcp, port: 443, expect: fail}
       - text: "How did it start?"
-        answer: {accept: ["~outlook|email|mail|attach"], sample: "From an email attachment: OUTLOOK.EXE started Factura_Nov.pdf.exe", hint: "Look at the parent in forensics.", why: "The flow analyzer shows OUTLOOK.EXE → Factura_Nov.pdf.exe: a double-extension attachment opened from email."}
+        answer: {choices: ["From Outlook: a double-extension attachment (Factura_Nov.pdf.exe) opened from an email", "A drive-by download from a compromised website in the browser", "A USB stick plugged into the PC", "A malicious Office macro that downloaded the payload"], accept: ["~outlook|email|mail|attach"], sample: "From an email attachment: OUTLOOK.EXE started Factura_Nov.pdf.exe", hint: "Look at the parent in forensics.", why: "The flow analyzer shows OUTLOOK.EXE → Factura_Nov.pdf.exe: a double-extension attachment opened from email."}
       - text: "Which external IP should the FortiGate block?"
         answer: {accept: ["~185\\.220\\.101\\.47"], sample: "185.220.101.47", hint: "Destinations in the event details.", why: "The payload connected to 185.220.101.47:443, its command-and-control server."}
     hints:

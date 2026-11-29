@@ -34,7 +34,7 @@ checks:
       - sdwan: {dev: FGT-CLO, member: wan1, alive: true}
       - sdwan: {dev: FGT-CLO, member: wan2, alive: true}
   - text: "Root cause"
-    answer: {accept: ["~health.?check|server|10\\.255|unreachable|private|probe"], hint: "`diagnose sys sdwan health-check`: why are both members dead?", why: "The new probe target, 10.255.255.1, isn't reachable through either ISP, so both members were declared dead and their routes removed."}
+    answer: {choices: ["The new health-check server, 10.255.255.1, isn't reachable via either ISP, so both members were declared dead", "The SLA latency threshold is lower than both links' real latency", "The health check uses HTTP and the server only answers ping", "Both ISPs are actually down at the same time"], accept: ["~health.?check|server|10\\.255|unreachable|private|probe"], hint: "`diagnose sys sdwan health-check`: why are both members dead?", why: "The new probe target, 10.255.255.1, isn't reachable through either ISP, so both members were declared dead and their routes removed."}
 hints:
   - "`diagnose sys sdwan health-check` and `get router info routing-table all`: what happened to the default route?"
   - "Point HC-DNS back at a public target such as 8.8.8.8."
